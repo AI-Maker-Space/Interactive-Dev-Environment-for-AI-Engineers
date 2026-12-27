@@ -29,7 +29,7 @@ Note: If you prefer Cursor, Codex, or another tool, then you'll be on your own i
 ### 🖥️ Operating Systems Supported
 * Windows
 * Linux (Debian/Ubuntu)
-* macOS Intel
+* macOS Intel (projects that need a current PyTorch won't work: it no longer supports Intel Macs)
 * macOS Apple Silicon
 
 <p></p>
@@ -94,11 +94,14 @@ The setup script will go through each tool used in this course one by one. For e
 |--------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Git                      | Saves versions of your work and communicates with GitHub. On a Mac, it comes with Apple's developer tools                                                        |
 | uv and Python            | Runs Python and installs each project's packages. Any version of Python from 3.12 to 3.14 that you currently have is acceptable; otherwise, it will install 3.13 |
-| Node.js 24               | Runs JavaScript tools and web front ends. On Mac/Linux it comes through nvm; on Windows, the setup downloads a portable copy into `ai-eng\node`                  |
+| Node.js 24               | Runs JavaScript tools and web front ends. The setup downloads a copy into `ai-eng/node`                                                                          |
 | Claude Code              | Your AI coding assistant in the terminal                                                                                                                         |
 | VS Code's `code` command | Opens a directory in VS Code from the terminal                                                                                                                   |
+| VS Code extensions       | **Python** and **Jupyter**, both from Microsoft. Course notebooks need them                                                                                      |
 
-The tools the setup script installs go into a directory named **`ai-eng`** in your home directory, so they aren't scattered across your computer. There are a few exceptions: Claude Code's own installer always uses `~/.local/bin`, and anything that comes from your system's installer stays where the system puts it (Git through the Git for Windows installer, Apple's developer tools on a Mac, or the package manager on Linux). Tools you already have installed will not be installed again.
+The tools the setup script installs go into a directory named **`ai-eng`** in your home directory, so they aren't scattered across your computer. There are a few exceptions: Claude Code's own installer always uses `~/.local/bin`, and anything that comes from your system's installer stays where the system puts it (Git through the Git for Windows installer, Apple's developer tools on a Mac, or the package manager on Linux). Tools you already have installed will not be installed again, unless they are too old for the course. In that case your own copy stays where it is, and the course's copy goes into `ai-eng`.
+
+The `ai-eng` directory is only for tools. Keep your projects somewhere else, for example in a directory named `projects` in your home directory, and not in one that OneDrive or iCloud syncs.
 
 On Windows, the setup also lets PowerShell run scripts from your own computer (the `RemoteSigned` policy, for your user only). `npm`, `env.ps1` and a Python project's `.venv` activation all need this.
 
@@ -108,6 +111,7 @@ During the setup process, you may be asked several questions:
 * **Mac:** If Git isn't installed yet, a window asks to install Apple's developer tools: click **Install**, then **Agree**. The setup waits while it finishes (5–15 minutes).
 * **Mac:** Do you want Homebrew? This is optional: press **Enter** to skip.
 * **Linux:** Your computer password to install system packages. It won't show as you type.
+* **Everyone:** If you already have an older Node.js, should new terminals use the course's version instead? Press **Enter** for yes.
 * **Everyone:** What is your name and email address for Git?
 * **Everyone:** Would you like to add your computer's key to GitHub? The setup script will copy the key and open the correct GitHub page for you.
 
@@ -121,23 +125,44 @@ Each line of output produced by the setup script will indicate one of the follow
 | `[WARN]` | Tool is installed and working; however, there is an issue worth reviewing. Refer to the `->` hint below it |
 | `[FAIL]` | Tool requires fixing; refer to the `->` hint below it                                                      |
 
-## 4. Load Tools Into Your Terminal
+## 4. Restart VS Code
 
-The setup script does not automatically add the tools to every terminal. Instead, you load them when needed; once you close the terminal, they are unloaded again. This leaves your other terminals and projects exactly as they were. To load the tools into your terminal, execute the following command:
+Quit VS Code completely: on a Mac, press **Cmd+Q**; on Windows and Linux, close every VS Code window. Then open it again and select **Terminal → New Terminal**.
 
-### Mac/Linux
+From then on, every new terminal has the tools, and so do your notebooks. The setup script does this by adding one line to your shell profile (Mac/Linux) or its directories to your user `PATH` (Windows). If your terminals already found every tool, it changes nothing.
+
+If a command such as `uv`, `node` or `claude` still results in an error message stating *not found*, continue with Step 5: it tells you what to do.
+
+<details>
+<summary>Would you rather load the tools yourself, one terminal at a time?</summary>
+
+Run the setup script once more with the option below. It also takes back the changes described above.
+
+**Mac/Linux**
+```bash
+bash ~/ai-eng/setup.sh --no-auto-load
+```
+
+**Windows**
+```powershell
+powershell -ExecutionPolicy Bypass -File $HOME\ai-eng\setup.ps1 -NoAutoLoad
+```
+
+Then load the tools in each terminal where you want them. Closing the terminal unloads them again.
+
+**Mac/Linux**
 ```bash
 source ~/ai-eng/env.sh
 ```
 
-### Windows
+**Windows**
 ```powershell
 . $HOME\ai-eng\env.ps1
 ```
 
-Execute this command in **every new terminal** you use for coursework. If a command such as `uv`, `node` or `claude` results in an error message stating *not found*, then this step was skipped.
+Use the same option whenever you run the setup script again.
 
-The only exception to this rule is VS Code's `code` command which opens a directory in VS Code. This is configured once and will work in every new terminal.
+</details>
 
 ## 5. Verify Everything Works Correctly
 
@@ -156,17 +181,8 @@ powershell -ExecutionPolicy Bypass -File $HOME\ai-eng\setup.ps1 -Check
 Ideally, you want to see **All good**. If you see anything else:
 
 * **Most issues:** Run the setup script again without `--check`. It is safe to repeat this process: it will skip what has been completed and attempt what remains.
-* **A hint indicates to open a new terminal:** Select **Terminal → New Terminal**, then load the tools again (Step 4).
+* **A hint indicates to quit VS Code or open a new terminal:** Do that, then run the check again.
 * **Still experiencing issues?** the setup script will copy a report to your clipboard. Paste this report into the course help channel. Additionally, a copy of this report is saved in `ai-eng/setup-report.txt`, with complete details in `ai-eng/setup.log`.
-
-## 6. Install the VS Code Python Extensions
-
-Course notebooks need two VS Code extensions, both published by Microsoft: **Python** and **Jupyter**. Click the **Extensions** tab on the left side of VS Code, search for each one, and click **Install**. Or run these in the terminal:
-
-```bash
-code --install-extension ms-python.python
-code --install-extension ms-toolsai.jupyter
-```
 
 ## Using PyCharm Or Another JetBrains IDE Instead
 

@@ -6,21 +6,23 @@
 #  missing. Anything it installs goes into ~/ai-eng (except Claude Code,
 #  whose installer always uses ~/.local/bin). Safe to run again at any time.
 #
-#  Nothing is added to your shell profile, so the tools are only there when
-#  you ask for them: load them into a terminal with
+#  If your terminals can't find the tools yet, it adds one line to your shell
+#  profile that loads them into every new terminal, and into VS Code itself
+#  (notebooks, extensions). To load them by hand instead, use --no-auto-load,
+#  then run this in each terminal where you want them:
 #    source ~/ai-eng/env.sh
-#  and closing that terminal unloads them. The one exception is VS Code's
-#  `code` command on a Mac, which goes in your profile so every terminal has it.
+#  On a Mac, VS Code's `code` command goes in your profile either way.
 #
 #  Run with:
 #    bash ~/ai-eng/setup.sh            check, and fix what's missing
 #    bash ~/ai-eng/setup.sh --check    check only: change nothing
 #
 #  Options:
-#    --check        Report only; change nothing
-#    --tools-only   Skip the Git name/email and GitHub SSH steps
-#    --yes          Ask no questions; take the defaults (CI=true does the same)
-#    --no-copy      Don't copy the report to the clipboard
+#    --check         Report only; change nothing
+#    --no-auto-load  Don't load the tools in new terminals (takes the line out again)
+#    --tools-only    Skip the Git name/email and GitHub SSH steps
+#    --yes           Ask no questions; take the defaults (CI=true does the same)
+#    --no-copy       Don't copy the report to the clipboard
 #
 #  Settings (environment variables):
 #    PYTHON_VERSION=3.13  installed when there's no Python 3.12-3.14 already
@@ -31,12 +33,13 @@
 # =============================================================================
 set -uo pipefail   # deliberately no `set -e`: every step reports, then we carry on
 
+SETUP_VERSION="2026.12.1"                   # shown in every report: change it with each release
 AI_ENG="${AI_ENG_HOME:-$HOME/ai-eng}"
 PYTHON_VERSION="${PYTHON_VERSION:-3.13}"   # installed only when no Python in the range below exists
 PY_MIN="3.12"; PY_MAX="3.14"                # any version in this range (inclusive) is fine
 PY_RANGE=">=$PY_MIN,<3.$(( ${PY_MAX#3.} + 1 ))"
-NODE_VERSION="${NODE_VERSION:-24}"
-NVM_VERSION="v0.40.8"
+UV_MIN="0.9"                                # the first uv that knows every Python in that range
+NODE_VERSION="${NODE_VERSION:-24}"          # major version only
 ENV_FILE="$AI_ENG/env.sh"
 LOG="$AI_ENG/setup.log"
 REPORT_FILE="$AI_ENG/setup-report.txt"
@@ -47,16 +50,17 @@ ENV_SHOWN="$AI_ENG_SHOWN/env.sh"
 ORIG_PATH="$PATH"
 ACTIVE=0; [ -n "${AI_ENG_HOME:-}" ] && ACTIVE=1
 
-CHECK=0; TOOLS_ONLY=0; INTERACTIVE=1; COPY=1
+CHECK=0; TOOLS_ONLY=0; INTERACTIVE=1; COPY=1; AUTO_LOAD=1
 if [ "${CI:-}" = "true" ]; then INTERACTIVE=0; COPY=0; fi
 [ -t 0 ] || INTERACTIVE=0          # no keyboard attached: never wait for an answer
 for arg in "$@"; do
   case "$arg" in
-    --check)      CHECK=1 ;;
-    --tools-only) TOOLS_ONLY=1 ;;
-    --yes|-y)     INTERACTIVE=0 ;;
-    --no-copy)    COPY=0 ;;
-    -h|--help)    sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --check)        CHECK=1 ;;
+    --no-auto-load) AUTO_LOAD=0 ;;
+    --tools-only)   TOOLS_ONLY=1 ;;
+    --yes|-y)       INTERACTIVE=0 ;;
+    --no-copy)      COPY=0 ;;
+    -h|--help)      awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg (try --help)"; exit 2 ;;
   esac
 done
@@ -154,8 +158,31 @@ case "$(basename "${SHELL:-bash}")" in
 esac
 PROFILES_SHOWN="${PROFILES//$HOME/$TILDE}"
 CODE_MARK="# AI Engineer setup: VS Code 'code' command"
-# Older versions of this setup loaded env.sh from the profile automatically.
-OLD_HOOK="$ENV_FILE\"  # AI Engineer setup"
+LOAD_MARK="$ENV_FILE\"  # AI Engineer setup"
+LOAD_LINE="[ -f \"$ENV_FILE\" ] && . \"$ENV_FILE\"  # AI Engineer setup"
+
+# The setup's lines in the shell profile. Each ends in a marker, so it's added only
+# once and can be taken out again.
+in_profiles() { local p; for p in $PROFILES; do grep -qsF "$1" "$p" || return 1; done; return 0; }
+add_to_profiles() { # marker, line
+  local p
+  for p in $PROFILES; do
+    grep -qsF "$1" "$p" && continue
+    [ -f "$p" ] && [ ! -f "$p.before-ai-eng" ] && cp "$p" "$p.before-ai-eng"
+    printf '\n%s\n' "$2" >>"$p"
+  done
+  in_profiles "$1"
+}
+remove_from_profiles() { # marker. False when no profile had it.
+  local p removed=1
+  for p in "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"; do
+    grep -qsF "$1" "$p" || continue
+    cp "$p" "$p.before-ai-eng-update"
+    grep -vF "$1" "$p.before-ai-eng-update" >"$p"   # rewrites in place, keeping the file's permissions
+    removed=0
+  done
+  return $removed
+}
 
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
@@ -186,12 +213,10 @@ install_packages() {
 # A program installed in a standard place but missing from this terminal's PATH
 # almost always means the terminal (or the editor around it) predates the setup.
 find_hidden() {
-  local cmd="$1" dir f
-  for dir in "$AI_ENG/bin" "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin; do
+  local cmd="$1" dir
+  for dir in "$AI_ENG/bin" "$AI_ENG/node/bin" "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin \
+             "$AI_ENG"/nvm/versions/node/*/bin "$HOME"/.nvm/versions/node/*/bin; do
     if [ -x "$dir/$cmd" ]; then echo "$dir/$cmd"; return 0; fi
-  done
-  for f in "$AI_ENG"/nvm/versions/node/*/bin/"$cmd" "$HOME"/.nvm/versions/node/*/bin/"$cmd"; do
-    if [ -x "$f" ]; then echo "$f"; return 0; fi
   done
   return 1
 }
@@ -206,35 +231,31 @@ missing() { # label, command
   fi
 }
 
-# nvm is a shell function, and it isn't written for `set -u`.
-NVM_LOADED=0
-load_nvm() {
-  local dir
-  for dir in "${NVM_DIR:-}" "$AI_ENG/nvm" "$HOME/.nvm"; do
-    if [ -n "$dir" ] && [ -s "$dir/nvm.sh" ]; then
-      export NVM_DIR="$dir"
-      set +u
-      # shellcheck disable=SC1091
-      . "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1
-      set -u
-      if type nvm >/dev/null 2>&1; then NVM_LOADED=1; return 0; fi
-    fi
+# Loads env.sh into this script. It can run nvm, which isn't written for `set -u`.
+# shellcheck disable=SC1090
+load_env() { set +u; . "$ENV_FILE" >/dev/null 2>&1; set -u; hash -r; }
+
+version_in() { # PATH, command -> its version, or nothing when that PATH doesn't have it
+  env PATH="$1" "$2" --version 2>/dev/null | sed -n '1s/^[^0-9]*\([0-9][0-9.]*\).*/\1/p'
+}
+older_than() { # version, oldest one that will do (24 or 0.9). False for anything that isn't a version.
+  local got="$1" want="$2" g w
+  while [ -n "$want" ]; do
+    g="${got%%.*}"; w="${want%%.*}"
+    case "$g" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$g" -lt "$w" ] && return 0
+    [ "$g" -gt "$w" ] && return 1
+    case "$got" in *.*) got="${got#*.}" ;; *) got="" ;; esac
+    case "$want" in *.*) want="${want#*.}" ;; *) want="" ;; esac
   done
   return 1
 }
-nvm_() { set +u; nvm "$@"; local rc=$?; set -u; return $rc; }
-major() { local v="${1#v}"; echo "${v%%.*}"; }
-older_than() { # version, wanted major. False for anything that isn't a version (e.g. "system").
-  local m; m="$(major "$1")"
-  case "$m" in ''|*[!0-9]*) return 1 ;; esac
-  [ "$m" -lt "$2" ]
-}
 
 # ============================================================================= header
-printf '%sAI Engineer setup%s %s(%s)%s\n' "$BOLD" "$RESET" "$DIM" \
+printf '%sAI Engineer setup%s %s%s (%s)%s\n' "$BOLD" "$RESET" "$DIM" "$SETUP_VERSION" \
   "$([ "$CHECK" -eq 1 ] && echo "check only: nothing will be changed" || echo "checks each item and fixes what's missing")" "$RESET"
 printf '%sSystem: %s (%s) | Terminal: %s%s\n' "$DIM" "$OS_NAME" "$ARCH" "$TERMINAL" "$RESET"
-add "AI Engineer setup $([ "$CHECK" -eq 1 ] && echo '--check')  $(date '+%Y-%m-%d %H:%M')"
+add "AI Engineer setup $SETUP_VERSION$([ "$CHECK" -eq 1 ] && echo ' --check')  $(date '+%Y-%m-%d %H:%M')"
 add "System:   $OS_NAME ($ARCH)"
 add "Terminal: $TERMINAL, shell ${SHELL:-unknown}"
 
@@ -249,81 +270,65 @@ if [ "$CHECK" -eq 1 ]; then
 else
   mkdir -p "$AI_ENG/bin" "$AI_ENG/python"
   : >>"$LOG"
-  log "setup started: $OS_NAME, $TERMINAL"
+  log "setup $SETUP_VERSION started: $OS_NAME, $TERMINAL"
   cat >"$ENV_FILE" <<EOF
-# Loads the AI Engineer tools into THIS terminal only:  source ~/ai-eng/env.sh
-# Closing the terminal unloads them. Written by the AI Engineer setup and
-# rewritten every time it runs, so put your own settings elsewhere.
+# Puts the AI Engineer tools on a terminal's PATH. Written by the AI Engineer setup
+# and rewritten every time it runs, so put your own settings elsewhere.
 AI_ENG_HOME="$AI_ENG"; export AI_ENG_HOME
-if [ -x /opt/homebrew/bin/brew ]; then eval "\$(/opt/homebrew/bin/brew shellenv)"; fi
-case ":\$PATH:" in *":\$HOME/.local/bin:"*) ;; *) PATH="\$HOME/.local/bin:\$PATH" ;; esac
-case ":\$PATH:" in *":\$AI_ENG_HOME/bin:"*) ;; *) PATH="\$AI_ENG_HOME/bin:\$PATH" ;; esac
-export PATH
-UV_PYTHON_INSTALL_DIR="\$AI_ENG_HOME/python"; export UV_PYTHON_INSTALL_DIR
-if [ -s "\$AI_ENG_HOME/nvm/nvm.sh" ]; then
+if [ -x /opt/homebrew/bin/brew ] && ! command -v brew >/dev/null 2>&1; then eval "\$(/opt/homebrew/bin/brew shellenv)"; fi
+# Node.js from an older version of this setup, which used nvm
+if [ ! -d "\$AI_ENG_HOME/node" ] && [ -s "\$AI_ENG_HOME/nvm/nvm.sh" ]; then
   NVM_DIR="\$AI_ENG_HOME/nvm"; export NVM_DIR
   . "\$NVM_DIR/nvm.sh"
-  if [ -n "\${BASH_VERSION:-}" ] && [ -s "\$NVM_DIR/bash_completion" ]; then . "\$NVM_DIR/bash_completion"; fi
+fi
+case ":\$PATH:" in *":\$HOME/.local/bin:"*) ;; *) PATH="\$HOME/.local/bin:\$PATH" ;; esac
+# These two go first, so an older uv or Node.js elsewhere doesn't get in the way
+case "\$PATH:" in "\$AI_ENG_HOME/bin:\$AI_ENG_HOME/node/bin:"*) ;; *) PATH="\$AI_ENG_HOME/bin:\$AI_ENG_HOME/node/bin:\$PATH" ;; esac
+export PATH
+# Only for the uv in this folder. If you have your own, it keeps its own Pythons.
+if [ -x "\$AI_ENG_HOME/bin/uv" ]; then
+  UV_PYTHON_INSTALL_DIR="\$AI_ENG_HOME/python"; export UV_PYTHON_INSTALL_DIR
+  UV_PYTHON_BIN_DIR="\$AI_ENG_HOME/bin"; export UV_PYTHON_BIN_DIR
 fi
 EOF
   cat >"$AI_ENG/README.txt" <<EOF
-This folder holds the tools installed by the AI Engineer setup.
+This folder holds the tools installed by the AI Engineer setup. Keep your own
+projects in a different folder, so that you can delete this one at any time.
 
   bin/          uv (Python package manager)
   python/       Python versions installed by uv
-  nvm/          nvm and Node.js versions (only if you didn't already have nvm)
-  env.sh        loads all of the above into a terminal:  source ~/ai-eng/env.sh
+  node/         Node.js and npm (only if you didn't already have Node.js $NODE_VERSION or newer)
+  nvm/          the same, if an older version of this setup installed it
+  env.sh        puts all of the above on a terminal's PATH
   setup.sh      run again at any time: bash ~/ai-eng/setup.sh  (or --check)
   setup.log     what the last runs did, for troubleshooting
 
-Nothing loads these tools automatically: run "source ~/ai-eng/env.sh" in each
-terminal where you want them. Closing the terminal unloads them again.
+New terminals load env.sh through one line in $PROFILES_SHOWN.
+To load the tools by hand instead, run "bash ~/ai-eng/setup.sh --no-auto-load",
+then "source ~/ai-eng/env.sh" in each terminal where you want them.
 
-Claude Code is the exception to the folder: its installer always uses
-~/.local/bin (env.sh adds that too).
+To remove the tools:
+  1. Run "bash ~/ai-eng/setup.sh --no-auto-load" to take that line out again.
+  2. Make sure there are no projects of yours in this folder, then delete it.
+Projects set up with the Python in this folder stop working until you install uv
+again and run "uv sync" in them.
 
-To remove everything: delete this folder. On a Mac, also delete the line
-ending in "$CODE_MARK" from $PROFILES_SHOWN
-if you no longer want the 'code' command.
+These aren't in this folder, so deleting it leaves them alone:
+  - Claude Code, in ~/.local/bin and ~/.local/share/claude
+  - uv's settings and downloads, in ~/.config/uv and ~/.cache/uv
+  - your Git name and email, your SSH key, and VS Code with its extensions
+  - on a Mac, the 'code' command: the line in $PROFILES_SHOWN
+    ending in "$CODE_MARK"
 EOF
   ok "Base folder" "$AI_ENG"
 fi
 
-# Profiles that an older version of this setup made load env.sh automatically
-OLD_HOOKED=""
-for p in "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"; do
-  grep -qsF "$OLD_HOOK" "$p" && OLD_HOOKED="${OLD_HOOKED:+$OLD_HOOKED }$p"
-done
-if [ -n "$OLD_HOOKED" ]; then
-  if [ "$CHECK" -eq 1 ]; then
-    warn "Shell profile" "${OLD_HOOKED//$HOME/$TILDE} still loads env.sh automatically (older setup)"
-    hint "$RERUN"
-  else
-    for p in $OLD_HOOKED; do
-      cp "$p" "$p.before-ai-eng-update"
-      grep -vF "$OLD_HOOK" "$p.before-ai-eng-update" >"$p"   # rewrites in place, keeping the file's permissions
-    done
-    done_ "Shell profile" "${OLD_HOOKED//$HOME/$TILDE} no longer loads env.sh automatically"
-  fi
-fi
 # Older versions also linked 'code' into ~/ai-eng/bin; it now lives in the profile.
 if [ "$CHECK" -eq 0 ] && [ -L "$AI_ENG/bin/code" ]; then rm -f "$AI_ENG/bin/code"; fi
 
-if [ "$ACTIVE" -eq 1 ]; then
-  ok "Tools loaded" "env.sh is active in this terminal"
-elif [ "$CHECK" -eq 1 ] && [ -f "$ENV_FILE" ]; then
-  info "Tools loaded" "not in this terminal. To use them: source $ENV_SHOWN"
-fi
-
-# From here on, the script runs with env.sh loaded: the same tools a student
-# gets after "source ~/ai-eng/env.sh". This doesn't touch their own terminal.
-if [ -f "$ENV_FILE" ]; then
-  set +u
-  # shellcheck disable=SC1090
-  . "$ENV_FILE" >/dev/null 2>&1
-  set -u
-fi
-NVM_LOADED=0; type nvm >/dev/null 2>&1 && NVM_LOADED=1
+# From here on, the script runs with env.sh loaded: the same tools that a student's
+# terminals get. This doesn't touch the terminal it was started from.
+if [ -f "$ENV_FILE" ]; then load_env; fi
 if [ "$CHECK" -eq 0 ]; then
   if ! have curl; then
     say "installing curl"
@@ -385,23 +390,26 @@ if [ "$OS" = Darwin ]; then
   fi
 fi
 
-# ---- uv: Python's package and project manager
-if have uv; then
-  ok "uv" "$(uv --version | awk '{print $2}')"
+# ---- uv: Python's package and project manager. An older one of your own is left alone:
+# the course's copy goes into ~/ai-eng/bin, which comes first on PATH.
+v="$(version_in "$PATH" uv)"
+if [ -n "$v" ] && ! older_than "$v" "$UV_MIN"; then
+  ok "uv" "$v"
 elif [ "$CHECK" -eq 1 ]; then
-  missing "uv" uv
+  if [ -n "$v" ]; then warn "uv" "$v is older than the course needs ($UV_MIN+)"; hint "$RERUN"; else missing "uv" uv; fi
 else
   say "installing uv into ~/ai-eng/bin"
   if run_logged env UV_INSTALL_DIR="$AI_ENG/bin" UV_NO_MODIFY_PATH=1 INSTALLER_NO_MODIFY_PATH=1 \
-       bash -c 'set -o pipefail; curl -LsSf https://astral.sh/uv/install.sh | sh' && have uv; then
-    done_ "uv" "$(uv --version | awk '{print $2}') installed in ~/ai-eng/bin"
+       bash -c 'set -o pipefail; curl -LsSf https://astral.sh/uv/install.sh | sh' && [ -x "$AI_ENG/bin/uv" ]; then
+    load_env   # also tells uv to keep its Pythons in ~/ai-eng/python
+    done_ "uv" "$(version_in "$PATH" uv) installed in ~/ai-eng/bin"
   else
     fail "uv" "couldn't be installed"; hint "$LOGHINT"
   fi
 fi
 
-# ---- Python: any version from 3.12 to 3.14 is fine. If there's none,
-# uv installs $PYTHON_VERSION into ~/ai-eng/python.
+# ---- Python: any version from 3.12 to 3.14 is fine. If there's none, uv installs
+# $PYTHON_VERSION: into ~/ai-eng/python, or where your own uv keeps them.
 py_version() { "$1" -c 'import sys; print(*sys.version_info[:3], sep=chr(46))' 2>/dev/null; }
 if ! have uv; then
   info "Python" "not checked (needs uv)"
@@ -416,9 +424,10 @@ else
   elif [ "$CHECK" -eq 1 ]; then
     fail "Python" "no Python $PY_MIN-$PY_MAX installed"; hint "$RERUN"
   else
-    say "installing Python $PYTHON_VERSION into ~/ai-eng/python"
+    where="$(uv python dir 2>/dev/null)"; where="${where/#$HOME/$TILDE}"
+    say "installing Python $PYTHON_VERSION into $where"
     if run_logged uv python install "$PYTHON_VERSION" && py="$(uv python find --no-project "$PYTHON_VERSION" 2>/dev/null)"; then
-      done_ "Python" "$(py_version "$py") installed in ~/ai-eng/python"
+      done_ "Python" "$(py_version "$py") installed in $where"
       PY_INSTALLED=1
     else
       fail "Python" "$PYTHON_VERSION couldn't be installed"; hint "$LOGHINT"
@@ -442,64 +451,46 @@ else
   esac
 fi
 
-# ---- Node.js through nvm (or Volta/fnm, if that's what you already use)
-MANAGER=""
-if have volta; then MANAGER="Volta"; elif have fnm; then MANAGER="fnm"; fi
-NODE_NEW=0
+# ---- Node.js: kept if it's new enough, otherwise a portable copy in ~/ai-eng/node
+install_node() { # from nodejs.org, checked against its published checksums
+  local plat base file tmp="$AI_ENG/node-download"
+  case "$OS $ARCH" in
+    "Darwin arm64")                 plat="darwin-arm64" ;;
+    "Darwin x86_64")                plat="darwin-x64" ;;
+    "Linux x86_64")                 plat="linux-x64" ;;
+    "Linux aarch64"|"Linux arm64")  plat="linux-arm64" ;;
+    *) echo "nodejs.org has no download for $OS $ARCH"; return 1 ;;
+  esac
+  base="https://nodejs.org/dist/latest-v$NODE_VERSION.x"
+  rm -rf "${tmp:?}"; mkdir -p "$tmp" || return 1
+  curl -fsSL "$base/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt" || return 1
+  file="$(sed -n "s/^[0-9a-f]\{64\}  \(node-v[0-9.]*-$plat\.tar\.gz\)\$/\1/p" "$tmp/SHASUMS256.txt")"
+  if [ -z "$file" ]; then echo "No $plat download listed in $base/SHASUMS256.txt"; return 1; fi
+  echo "Downloading $base/$file"
+  curl -fsSL "$base/$file" -o "$tmp/$file" || return 1
+  grep "  $file\$" "$tmp/SHASUMS256.txt" >"$tmp/checksum"
+  (cd "$tmp" && if have sha256sum; then sha256sum -c checksum; else shasum -a 256 -c checksum; fi) || return 1
+  tar -xzf "$tmp/$file" -C "$tmp" || return 1
+  rm -rf "${AI_ENG:?}/node"
+  mv "$tmp/${file%.tar.gz}" "$AI_ENG/node" && rm -rf "${tmp:?}"
+}
 
-if [ -n "$MANAGER" ]; then
-  info "nvm" "not used: your Node.js is managed by $MANAGER"
-elif load_nvm; then
-  ok "nvm" "$(nvm_ --version)"
+v="$(version_in "$PATH" node)"
+if [ -n "$v" ] && ! older_than "$v" "$NODE_VERSION"; then
+  ok "Node.js" "$v"
 elif [ "$CHECK" -eq 1 ]; then
-  warn "nvm" "not installed, so projects can't choose their own Node.js version"; hint "$RERUN"
+  if [ -n "$v" ]; then warn "Node.js" "$v is older than the course needs ($NODE_VERSION+)"; hint "$RERUN"; else missing "Node.js" node; fi
 else
-  say "installing nvm into ~/ai-eng/nvm"
-  mkdir -p "$AI_ENG/nvm"
-  if run_logged env NVM_DIR="$AI_ENG/nvm" PROFILE=/dev/null \
-       bash -c "set -o pipefail; curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VERSION/install.sh | bash" && load_nvm; then
-    done_ "nvm" "$(nvm_ --version) installed in ~/ai-eng/nvm"
+  say "installing Node.js $NODE_VERSION into ~/ai-eng/node"
+  if run_logged install_node; then
+    load_env
+    done_ "Node.js" "$(version_in "$PATH" node) installed in ~/ai-eng/node"
   else
-    fail "nvm" "couldn't be installed"; hint "$LOGHINT"
+    fail "Node.js" "$NODE_VERSION couldn't be installed"; hint "$LOGHINT"
   fi
 fi
-
-# Install Node through nvm only when there's no suitable Node already.
-NODE_NOW="$(node --version 2>/dev/null || true)"
-if [ "$CHECK" -eq 0 ] && [ "$NVM_LOADED" -eq 1 ] && { [ -z "$NODE_NOW" ] || older_than "$NODE_NOW" "$NODE_VERSION"; }; then
-  if [ "$(nvm_ version "$NODE_VERSION")" = "N/A" ]; then
-    say "installing Node.js $NODE_VERSION"
-    if run_logged nvm_ install "$NODE_VERSION"; then NODE_NEW=1; fi
-  fi
-  if [ "$(nvm_ version "$NODE_VERSION")" != "N/A" ]; then
-    default="$(nvm_ version default)"
-    if [ "$default" = "N/A" ]; then
-      nvm_ alias default "$NODE_VERSION" >>"$LOG" 2>&1
-    elif older_than "$default" "$NODE_VERSION" &&
-         ask_yn "Your default Node.js is $default. Switch the default to Node.js $NODE_VERSION? [Y/n]" y; then
-      nvm_ alias default "$NODE_VERSION" >>"$LOG" 2>&1
-    fi
-    nvm_ use default >/dev/null 2>&1   # put the default Node on PATH for the rest of this run
-  fi
-fi
-
 if have node; then
-  v="$(node --version)"
-  if ! older_than "$v" "$NODE_VERSION"; then
-    if [ "$NODE_NEW" -eq 1 ]; then done_ "Node.js" "${v#v} installed"; else ok "Node.js" "${v#v}"; fi
-  else
-    warn "Node.js" "${v#v} is older than the course needs ($NODE_VERSION+)"
-    case "$MANAGER" in
-      Volta) hint "volta install node@$NODE_VERSION" ;;
-      fnm)   hint "fnm install $NODE_VERSION && fnm default $NODE_VERSION" ;;
-      *)     if [ "$CHECK" -eq 1 ]; then hint "$RERUN"; else hint "nvm alias default $NODE_VERSION, then $RESTART"; fi ;;
-    esac
-  fi
   if have npm; then ok "npm" "$(npm --version 2>/dev/null)"; else missing "npm" npm; fi
-elif [ "$CHECK" -eq 0 ] && [ "$NVM_LOADED" -eq 1 ]; then
-  fail "Node.js" "$NODE_VERSION couldn't be installed"; hint "$LOGHINT"
-else
-  missing "Node.js" node
 fi
 
 # ---- Claude Code (its installer always uses ~/.local/bin)
@@ -517,17 +508,15 @@ else
 fi
 
 # ---- VS Code's `code` command (VS Code itself is installed by hand first).
-# This is the one thing that goes in the shell profile, so every terminal has it.
 VSCODE_APP=""
 for app in "/Applications/Visual Studio Code.app" "$HOME/Applications/Visual Studio Code.app"; do
   [ -d "$app" ] && { VSCODE_APP="$app"; break; }
 done
-code_in_profile() { local p; for p in $PROFILES; do grep -qsF "$CODE_MARK" "$p" || return 1; done; return 0; }
 PROFILE_CHANGED=0
 
 if PATH="$ORIG_PATH" command -v code >/dev/null 2>&1; then
   ok "VS Code" "$(PATH="$ORIG_PATH" code --version 2>/dev/null | head -1) ('code' command works)"
-elif [ -n "$VSCODE_APP" ] && code_in_profile; then
+elif [ -n "$VSCODE_APP" ] && in_profiles "$CODE_MARK"; then
   if [ "$CHECK" -eq 1 ]; then
     warn "VS Code" "'code' is set up in $PROFILES_SHOWN, but this terminal opened before that"
     hint "Open a new terminal (Terminal > New Terminal)"
@@ -537,15 +526,11 @@ elif [ -n "$VSCODE_APP" ] && code_in_profile; then
 elif [ -n "$VSCODE_APP" ]; then
   if [ "$CHECK" -eq 1 ]; then
     warn "VS Code" "installed, but the 'code' command isn't set up"; hint "$RERUN"
-  else
-    for p in $PROFILES; do
-      grep -qsF "$CODE_MARK" "$p" && continue
-      [ -f "$p" ] && [ ! -f "$p.before-ai-eng" ] && cp "$p" "$p.before-ai-eng"
-      # shellcheck disable=SC2016  # $PATH is meant literally: the profile expands it in each new terminal
-      printf '\nexport PATH="$PATH:%s/Contents/Resources/app/bin"  %s\n' "$VSCODE_APP" "$CODE_MARK" >>"$p"
-    done
+  elif add_to_profiles "$CODE_MARK" "export PATH=\"\$PATH:$VSCODE_APP/Contents/Resources/app/bin\"  $CODE_MARK"; then
     PROFILE_CHANGED=1
     done_ "VS Code" "'code' command added to $PROFILES_SHOWN (works in new terminals)"
+  else
+    warn "VS Code" "couldn't add the 'code' command to $PROFILES_SHOWN"
   fi
 elif [ "$TERMINAL" = "JetBrains IDE" ]; then
   info "VS Code" "not installed (fine: you're using a JetBrains IDE)"
@@ -559,6 +544,79 @@ elif [ "${CI:-}" = "true" ]; then
 else
   warn "VS Code" "not installed"
   hint "Install it from code.visualstudio.com (step 1 of the guide), then run the setup again"
+fi
+
+# ---- The VS Code extensions that course notebooks need
+CODE_CLI="$(PATH="$ORIG_PATH" command -v code)"
+if [ -z "$CODE_CLI" ] && [ -n "$VSCODE_APP" ]; then CODE_CLI="$VSCODE_APP/Contents/Resources/app/bin/code"; fi
+missing_extensions() {
+  local installed e out=""
+  installed="$("$CODE_CLI" --list-extensions 2>/dev/null)"
+  for e in ms-python.python ms-toolsai.jupyter; do grep -qixF "$e" <<<"$installed" || out="$out $e"; done
+  printf '%s' "${out# }"
+}
+if [ -n "$CODE_CLI" ] && [ "$TERMINAL" != "JetBrains IDE" ]; then
+  ext="$(missing_extensions)"
+  if [ -z "$ext" ]; then
+    ok "Extensions" "Python and Jupyter are in VS Code"
+  elif [ "$CHECK" -eq 1 ]; then
+    warn "Extensions" "missing in VS Code: $ext"; hint "$RERUN"
+  else
+    say "installing VS Code's Python and Jupyter extensions"
+    for e in $ext; do run_logged "$CODE_CLI" --install-extension "$e"; done
+    if [ -z "$(missing_extensions)" ]; then
+      done_ "Extensions" "Python and Jupyter installed in VS Code"
+    else
+      warn "Extensions" "couldn't be installed"
+      hint "In VS Code, click the Extensions tab and install Python and Jupyter (both from Microsoft)"
+    fi
+  fi
+fi
+
+# ============================================================================= terminals
+# The tools only help where a terminal finds them, so one line in the shell profile loads
+# env.sh into every new one. VS Code reads the profile when it starts, so its notebooks
+# and extensions find the tools too.
+section "Terminals"
+
+# Which installed tools does the student's own terminal lack, or have only in an old version?
+UNSEEN=""
+for t in "uv $UV_MIN" "node $NODE_VERSION" "claude 0"; do
+  cmd="${t% *}"; min="${t#* }"
+  have "$cmd" || continue   # not installed: already reported above
+  v="$(version_in "$ORIG_PATH" "$cmd")"
+  if [ -z "$v" ]; then UNSEEN="${UNSEEN:+$UNSEEN, }$cmd"
+  elif older_than "$v" "$min" && ! older_than "$(version_in "$PATH" "$cmd")" "$min"; then UNSEEN="${UNSEEN:+$UNSEEN, }$cmd $min+"; fi
+done
+# An older Node.js of the student's own, which the course's would replace in every terminal
+OWN_NODE="$(version_in "$(tr ':' '\n' <<<"$ORIG_PATH" | grep -vF "$AI_ENG/" | tr '\n' ':')" node)"
+older_than "$OWN_NODE" "$NODE_VERSION" || OWN_NODE=""
+
+if [ "$CHECK" -eq 1 ]; then
+  if [ -z "$UNSEEN" ]; then
+    ok "This terminal" "finds every installed tool"
+  else
+    warn "This terminal" "can't find: $UNSEEN"
+    if in_profiles "$LOAD_MARK"; then hint "$RESTART"
+    else hint "Run: source $ENV_SHOWN  (or run the setup again to load the tools into every new terminal)"; fi
+  fi
+elif [ "$AUTO_LOAD" -eq 0 ]; then
+  if remove_from_profiles "$LOAD_MARK"; then done_ "New terminals" "no longer load the tools"
+  else info "New terminals" "won't load the tools"; fi
+elif in_profiles "$LOAD_MARK"; then
+  ok "New terminals" "load the tools ($PROFILES_SHOWN)"
+elif [ -z "$UNSEEN" ] && [ "$ACTIVE" -eq 0 ]; then
+  ok "New terminals" "already find every tool, so your shell profile stays as it is"
+elif [ -n "$OWN_NODE" ] &&
+     ! ask_yn "You also have Node.js $OWN_NODE. Use the course's Node.js $NODE_VERSION in every new terminal instead? [Y/n]" y; then
+  AUTO_LOAD=0
+  info "New terminals" "won't load the tools, so they keep your Node.js $OWN_NODE"
+elif add_to_profiles "$LOAD_MARK" "$LOAD_LINE"; then
+  PROFILE_CHANGED=1
+  done_ "New terminals" "will load the tools ($PROFILES_SHOWN)"
+else
+  AUTO_LOAD=0
+  warn "New terminals" "won't load the tools: $PROFILES_SHOWN couldn't be changed"
 fi
 
 # ============================================================================= git and github
@@ -603,13 +661,14 @@ if [ "$TOOLS_ONLY" -eq 0 ]; then
 
   # ---- SSH key, registered on GitHub
   KEY="$HOME/.ssh/id_ed25519"
-  github_test() { # sets SSH_STATE (ok|denied|hostkey|network|other) and SSH_DETAIL
+  ssh_github() { # where to connect -> sets SSH_STATE (ok|denied|hostkey|network|other) and SSH_DETAIL
     local out opts="-o ConnectTimeout=10"
     # A fixing run may ask for a passphrase and record GitHub's identity; a check can't.
     if [ "$CHECK" -eq 1 ] || [ "$INTERACTIVE" -eq 0 ]; then opts="$opts -o BatchMode=yes"; fi
     if [ "$CHECK" -eq 0 ]; then opts="$opts -o StrictHostKeyChecking=accept-new"; fi
     # shellcheck disable=SC2086
-    out="$(ssh -T $opts git@github.com 2>&1 </dev/null || true)"
+    out="$(ssh -T $opts "$@" 2>&1 </dev/null || true)"
+    SSH_DETAIL=""
     case "$out" in
       *"successfully authenticated"*) SSH_STATE=ok; SSH_DETAIL="$(printf '%s' "$out" | sed -n 's/^Hi \([^!]*\)!.*/\1/p')" ;;
       *"Host key verification failed"*) SSH_STATE=hostkey ;;
@@ -617,6 +676,24 @@ if [ "$TOOLS_ONLY" -eq 0 ]; then
       *"timed out"*|*"refused"*|*"Could not resolve"*) SSH_STATE=network ;;
       *) SSH_STATE=other; SSH_DETAIL="$(printf '%s' "$out" | head -1)" ;;
     esac
+  }
+  # Some networks block SSH's usual port (22). GitHub also answers on 443, the port that
+  # websites use. If only that one works, ~/.ssh/config makes it permanent.
+  github_test() {
+    local state detail config="$HOME/.ssh/config"
+    ssh_github git@github.com
+    case "$SSH_STATE" in network|other) ;; *) return 0 ;; esac
+    state="$SSH_STATE"; detail="$SSH_DETAIL"
+    ssh_github -p 443 git@ssh.github.com
+    case "$SSH_STATE" in
+      ok|denied|hostkey) ;;
+      *) SSH_STATE="$state"; SSH_DETAIL="$detail"; return 0 ;;
+    esac
+    if [ "$CHECK" -eq 1 ] || grep -qsi '^[[:space:]]*Host[[:space:]].*github\.com' "$config"; then SSH_STATE=port22; return 0; fi
+    printf '%s\n' "" "# AI Engineer setup: a network blocked port 22, so GitHub is reached on port 443" \
+      "Host github.com" "  HostName ssh.github.com" "  Port 443" "  User git" >>"$config"
+    chmod 600 "$config"
+    done_ "SSH port" "this network blocks port 22, so GitHub now uses 443 (~/.ssh/config)"
   }
 
   if ! have ssh; then
@@ -665,8 +742,11 @@ if [ "$TOOLS_ONLY" -eq 0 ]; then
     denied)  fail "GitHub SSH" "GitHub doesn't know this computer's key yet"
              hint "If your key has a passphrase, test it with: ssh -T git@github.com"
              hint "$RERUN and follow the GitHub step" ;;
+    port22)  fail "GitHub SSH" "this network blocks port 22, which SSH normally uses"
+             if [ "$CHECK" -eq 1 ]; then hint "$RERUN"
+             else hint "In your github.com entry in ~/.ssh/config, set: HostName ssh.github.com and Port 443"; fi ;;
     network) fail "GitHub SSH" "can't reach github.com (network or firewall)"
-             hint "Some networks block SSH. See TROUBLESHOOTING.md: 'SSH over port 443'" ;;
+             hint "Try another network, such as your phone's hotspot, then run the setup again" ;;
     other)   warn "GitHub SSH" "couldn't be tested: ${SSH_DETAIL:-unknown error}" ;;
   esac
 fi
@@ -688,12 +768,14 @@ add ""; add "$SUMMARY"
 
 if [ "$CHECK" -eq 0 ]; then
   echo
-  printf '%sNext:%s load the tools into this terminal with:  %ssource %s%s\n' "$BOLD" "$RESET" "$BOLD" "$ENV_SHOWN" "$RESET"
-  echo "      Do the same in each new terminal you use for the course. Closing the terminal unloads them."
-  if [ "$PROFILE_CHANGED" -eq 1 ]; then
-    echo "      The 'code' command works in every terminal you open from now on."
+  if [ "$AUTO_LOAD" -eq 0 ] && [ -n "$UNSEEN" ]; then
+    printf '%sNext:%s load the tools into this terminal with:  %ssource %s%s\n' "$BOLD" "$RESET" "$BOLD" "$ENV_SHOWN" "$RESET"
+    echo "      Do the same in each new terminal you use for the course."
+  elif [ -n "$UNSEEN" ] || [ "$PROFILE_CHANGED" -eq 1 ]; then
+    printf '%sNext:%s %s.\n' "$BOLD" "$RESET" "$RESTART"
+    echo "      From then on, every new terminal has the tools."
   fi
-  echo "      Check everything at any time:  bash $AI_ENG_SHOWN/setup.sh --check"
+  echo "Check everything at any time:  bash $AI_ENG_SHOWN/setup.sh --check"
 fi
 
 SAVED=0; [ -d "$AI_ENG" ] && printf '%s' "$REPORT" >"$REPORT_FILE" 2>/dev/null && SAVED=1

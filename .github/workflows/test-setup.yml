@@ -1,13 +1,14 @@
 # Runs the real setup scripts on GitHub-hosted macOS, Linux and Windows machines,
 # twice each (the second run proves "safe to run again"), then:
 #   - runs --check / -Check (read-only),
-#   - loads env.sh / env.ps1 in a new shell and uses the tools, as a student would,
-#   - reports any shell-profile or PATH change other than VS Code's 'code' command.
+#   - uses the tools in a new terminal without loading anything, as a student would,
+#   - reports any shell-profile or PATH change that isn't the setup's own,
+#   - runs --no-auto-load / -NoAutoLoad, which must take those changes back.
 #
 # Limits worth knowing:
 #  - Runners come with Git, Python and Node preinstalled, so most jobs exercise
-#    the "keep what's there" paths. The "bare Mac" job hides the runner's own
-#    Python and Node, so the setup has to install Python 3.13 and Node 24 itself.
+#    the "keep what's there" paths. The "no Python or Node" jobs hide the runner's
+#    own, so the setup has to install Python 3.13 and Node 24 itself.
 #  - Runners don't have VS Code; the scripts report that as info on CI.
 #  - The Git identity and GitHub SSH steps need a human, so they're skipped
 #    (--tools-only / -ToolsOnly).
@@ -28,7 +29,7 @@ on:
       - setup.ps1
       - .github/workflows/test-setup.yml
   schedule:
-    - cron: "0 6 * * 1"   # Mondays: catches upstream changes (uv, nvm, Claude Code, winget IDs)
+    - cron: "0 6 * * 1"   # Mondays: catches upstream changes (uv, Node.js, Claude Code, winget IDs)
   workflow_dispatch:
 
 permissions:
@@ -72,6 +73,10 @@ jobs:
             bare: false
           - label: macOS, no Python or Node
             os: macos-latest
+            login_shell: zsh
+            bare: true
+          - label: macOS Intel, no Python or Node
+            os: macos-15-intel
             login_shell: zsh
             bare: true
           - label: Ubuntu 24.04
@@ -131,13 +136,13 @@ jobs:
             echo "::error::Expected Python 3.13 and Node 24 from the setup. Report:"; cat "$report"; exit 1
           fi
 
-      # What a student does in each new terminal: load the tools, then use them.
-      - name: Tools work after loading env.sh in a new ${{ matrix.login_shell }} session
-        run: ${{ matrix.login_shell }} -c 'source ~/ai-eng/env.sh && uv --version && uv python find ">=3.12,<3.15" && node --version && npm --version && claude --version'
+      # Interactive shells read the profile, as a student's new terminal does.
+      - name: Tools work in a new ${{ matrix.login_shell }} terminal
+        run: ${{ matrix.login_shell }} -ic 'uv --version && uv python find ">=3.12,<3.15" && node --version && npm --version && claude --version'
 
-      # The setup only ever adds VS Code's 'code' line to a profile. Anything else
-      # came from an installer (e.g. Claude Code's) and is worth knowing about.
-      - name: Shell profile changes (only the 'code' line is expected)
+      # The setup marks its own lines. Anything else came from an installer
+      # (e.g. Claude Code's) and is worth knowing about.
+      - name: Shell profile changes (only the setup's own lines are expected)
         run: |
           changed=0
           for f in .zshrc .zprofile .bashrc .bash_profile .profile; do
@@ -147,12 +152,20 @@ jobs:
             changed=1
             echo "$f gained:"
             while IFS= read -r line; do echo "    $line"; done <<<"$added"
-            unexpected="$(echo "$added" | grep -vF "# AI Engineer setup: VS Code 'code' command" || true)"
+            unexpected="$(echo "$added" | grep -vF "# AI Engineer setup" || true)"
             if [ -n "$unexpected" ]; then
               echo "::warning title=Unexpected change to $f::Lines the setup didn't write (probably an installer): $(echo "$unexpected" | tr '\n' ' ')"
             fi
           done
           [ "$changed" -eq 1 ] || echo "No shell profile changed."
+
+      - name: Opting out removes the line, and env.sh still works by hand
+        run: |
+          bash ./setup.sh --yes --tools-only --no-auto-load < /dev/null
+          if grep -F 'ai-eng/env.sh' ~/.zshrc ~/.bashrc ~/.bash_profile ~/.profile 2>/dev/null; then
+            echo "::error::A shell profile still loads env.sh"; exit 1
+          fi
+          ${{ matrix.login_shell }} -c 'source ~/ai-eng/env.sh && uv --version && node --version && npm --version && claude --version'
 
       - name: Collect report
         if: always()
@@ -198,20 +211,20 @@ jobs:
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\setup.ps1 -Check -ToolsOnly
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      # What a student does in each new terminal: load the tools, then use them.
-      - name: Tools work after loading env.ps1
+      # Not Node.js: the runner has an older one for all users, which comes first on
+      # Windows. The setup warns about that, and the env.ps1 step below covers Node.js.
+      - name: Tools work in a new terminal
         run: |
-          . "$HOME\ai-eng\env.ps1"
-          foreach ($c in 'uv', 'node', 'npm.cmd', 'claude') {
+          # A new terminal gets its PATH from the registry
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          foreach ($c in 'uv', 'claude') {
             & $c --version
-            if ($LASTEXITCODE) { Write-Host "::error::$c doesn't work after loading env.ps1"; exit 1 }
+            if ($LASTEXITCODE) { Write-Host "::error::$c doesn't work in a new terminal"; exit 1 }
           }
-          uv python find '>=3.12,<3.15'
-          if ($LASTEXITCODE) { exit 1 }
 
-      # The setup only ever adds VS Code's folder to the user PATH. Anything else
-      # came from an installer (e.g. Claude Code's) and is worth knowing about.
-      - name: User PATH changes (only VS Code's folder is expected)
+      # The setup adds ~\ai-eng, ~\.local\bin (Claude Code), npm's and VS Code's folders. Anything
+      # else came from an installer and is worth knowing about.
+      - name: User PATH changes (only the setup's own folders are expected)
         run: |
           $before = @((Get-Content -LiteralPath "$env:RUNNER_TEMP\user-path-before.txt" -Raw) -split ';' | Where-Object { $_.Trim() })
           $now = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -219,11 +232,24 @@ jobs:
           $added = @($now -split ';' | Where-Object { $_.Trim() -and ($before -notcontains $_) })
           if ($added.Count -eq 0) { 'User PATH unchanged.' } else { 'User PATH gained:'; $added | ForEach-Object { "    $_" } }
           foreach ($a in $added) {
-            if ($a -notlike '*Microsoft VS Code\bin*') {
+            if ($a -notmatch 'Microsoft VS Code\\bin|\\ai-eng\\|\\\.local\\bin$|\\Roaming\\npm$') {
               Write-Host "::warning title=Unexpected user PATH change::$a (probably an installer, not the setup)"
             }
           }
           exit 0
+
+      - name: Opting out cleans the user PATH, and env.ps1 still works by hand
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\setup.ps1 -Yes -ToolsOnly -NoAutoLoad
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ([Environment]::GetEnvironmentVariable('Path', 'User') -like '*\ai-eng\*') { Write-Host '::error::ai-eng is still on the user PATH'; exit 1 }
+          . "$HOME\ai-eng\env.ps1"
+          foreach ($c in 'uv', 'node', 'npm.cmd', 'claude') {
+            & $c --version
+            if ($LASTEXITCODE) { Write-Host "::error::$c doesn't work after loading env.ps1"; exit 1 }
+          }
+          uv python find '>=3.12,<3.15'
+          if ($LASTEXITCODE) { exit 1 }
 
       - name: Collect report
         if: always()

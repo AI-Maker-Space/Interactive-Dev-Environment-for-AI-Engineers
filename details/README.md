@@ -18,7 +18,7 @@
 ### 🖥️ Operating Systems Supported
 * Windows
 * Linux (Debian/Ubuntu)
-* macOS Intel
+* macOS Intel (projects that need a current PyTorch won't work: it no longer supports Intel Macs)
 * macOS Apple Silicon
 
 <p></p>
@@ -118,7 +118,7 @@ This guide installs the same tools as the one-click setup in the main [README](.
 Two things to know before you start:
 
 * **Install VS Code first** ([step 1 of the README](../README.md#1-install-vs-code)) and run every command below in VS Code's terminal (**Terminal → New Terminal**).
-* **Unlike the one-click setup**, which keeps its tools in `~/ai-eng` and loads them only when you ask, the installers below add themselves to your shell profile, so the tools are available in every new terminal. You don't need `~/ai-eng/env.sh`.
+* **Unlike the one-click setup**, which keeps its tools together in `~/ai-eng`, the installers below put each tool in its own usual place. You don't need `~/ai-eng/env.sh`.
 
 If a command says *not found* right after you installed it, open a new terminal. On Windows, quit VS Code completely and open it again, because VS Code only picks up changes to `PATH` when it starts.
 

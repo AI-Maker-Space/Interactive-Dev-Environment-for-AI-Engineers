@@ -10,11 +10,12 @@
  run local scripts for your user (RemoteSigned), which npm, env.ps1 and a
  project's .venv activation need.
 
- Nothing is added to your permanent PATH, so the tools are only there when
- you ask for them: load them into a terminal with
+ If your terminals can't find the tools yet, it adds their folders to your user
+ PATH. Every new terminal then has them, and so does VS Code itself (notebooks,
+ extensions). To load them by hand instead, use -NoAutoLoad, then run this in
+ each terminal where you want them:
    . $HOME\ai-eng\env.ps1
- and closing that terminal unloads them. The one exception is VS Code's
- 'code' command, which stays on your PATH so every terminal has it.
+ VS Code's 'code' command stays on your PATH either way.
 
  Run with:
    powershell -ExecutionPolicy Bypass -File $HOME\ai-eng\setup.ps1          check, and fix what's missing
@@ -22,6 +23,7 @@
 
  Options:
    -Check          Report only; change nothing
+   -NoAutoLoad     Don't load the tools in new terminals (takes them off PATH again)
    -ToolsOnly      Skip the Git name/email and GitHub SSH steps
    -Yes            Ask no questions; take the defaults (CI=true does the same)
    -NoCopy         Don't copy the report to the clipboard
@@ -39,6 +41,7 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
+    [switch]$NoAutoLoad,
     [switch]$ToolsOnly,
     [switch]$Yes,
     [switch]$NoCopy,
@@ -52,16 +55,22 @@ try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 } catch { Write-Verbose 'TLS setting unavailable' }
 
+$SetupVersion = '2026.12.1'   # shown in every report: change it with each release
 $AiEng      = Join-Path $HOME 'ai-eng'
 $LogFile    = Join-Path $AiEng 'setup.log'
 $ReportFile = Join-Path $AiEng 'setup-report.txt'
 $LocalBin   = Join-Path $HOME '.local\bin'
 
 # What the student's own terminal had before this script changes anything.
-$active = [bool]$env:AI_ENG_HOME
 $codeInTerminal = [bool](Get-Command 'code' -ErrorAction SilentlyContinue)
+$own = @{}
+foreach ($tool in 'uv', 'node', 'claude') {
+    $cmd = Get-Command $tool -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd) { $own[$tool] = $cmd.Source }
+}
 $EnvFile = Join-Path $AiEng 'env.ps1'
 $PyRange = '>=3.12,<3.15'; $PyRangeText = '3.12-3.14'
+$UvMin = '0.9'   # the first uv that knows every Python in that range
 
 $checkOnly   = $Check.IsPresent
 $interactive = -not ($Yes.IsPresent -or $env:CI -eq 'true')
@@ -161,9 +170,9 @@ $logHint = "Details are in $LogFile. Run the setup again; if it fails the same w
 # ============================================================================ PATH helpers
 # Windows keeps PATH in the registry. A terminal only reads it when the app that
 # started it (VS Code, a JetBrains IDE) started.
-function Get-SavedPathDir {
+function Get-SavedPathDir([string[]]$From = @('Machine', 'User')) {
     $dirs = @()
-    foreach ($scope in 'Machine', 'User') {
+    foreach ($scope in $From) {
         $value = [Environment]::GetEnvironmentVariable('Path', $scope)
         if ($value) {
             foreach ($d in $value.Split(';')) { if ($d) { $dirs += [Environment]::ExpandEnvironmentVariables($d).TrimEnd('\') } }
@@ -196,17 +205,43 @@ function Add-UserPath([string]$Dir) {
     Add-Content -LiteralPath $backup -Value ('{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $raw) -Encoding UTF8
     if ($raw) { $new = $Dir + ';' + $raw } else { $new = $Dir }
     Set-ItemProperty -LiteralPath 'HKCU:\Environment' -Name 'Path' -Value $new -Type ExpandString
-    # Setting any user variable through .NET tells Windows that the environment changed.
-    [Environment]::SetEnvironmentVariable('AI_ENG_SETUP_REFRESH', '1', 'User')
-    [Environment]::SetEnvironmentVariable('AI_ENG_SETUP_REFRESH', $null, 'User')
+    Send-EnvironmentChange
     $env:Path = $Dir + ';' + $env:Path
     return $true
+}
+
+# Setting any user variable through .NET tells Windows that the environment changed.
+function Send-EnvironmentChange {
+    [Environment]::SetEnvironmentVariable('AI_ENG_SETUP_REFRESH', '1', 'User')
+    [Environment]::SetEnvironmentVariable('AI_ENG_SETUP_REFRESH', $null, 'User')
+}
+
+# What new terminals load automatically: ~\ai-eng folders on the user PATH, and for the
+# uv in there, where it keeps its Pythons.
+$uvVars = @{ UV_PYTHON_INSTALL_DIR = (Join-Path $AiEng 'python'); UV_PYTHON_BIN_DIR = (Join-Path $AiEng 'bin') }
+function Test-InAiEng([string]$Dir) {
+    return [Environment]::ExpandEnvironmentVariables($Dir).StartsWith($AiEng, [StringComparison]::OrdinalIgnoreCase)
+}
+function Test-AutoLoad { return @(Get-SavedPathDir 'User' | Where-Object { Test-InAiEng $_ }).Count -gt 0 }
+function Remove-AutoLoad {
+    $key = Get-Item -LiteralPath 'HKCU:\Environment'
+    $raw = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    Add-Content -LiteralPath (Join-Path $AiEng 'path-backup.txt') -Value ('{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $raw) -Encoding UTF8
+    $kept = @($raw.Split(';') | Where-Object { $_ -and -not (Test-InAiEng $_) })
+    Set-ItemProperty -LiteralPath 'HKCU:\Environment' -Name 'Path' -Value ($kept -join ';') -Type ExpandString
+    foreach ($v in $uvVars.Keys) {
+        if ([Environment]::GetEnvironmentVariable($v, 'User') -eq $uvVars[$v]) { [Environment]::SetEnvironmentVariable($v, $null, 'User') }
+    }
+    Send-EnvironmentChange
 }
 
 function Find-Hidden([string]$Name) {
     $dirs = @(Get-SavedPathDir) + @((Join-Path $AiEng 'bin'), (Join-Path $AiEng 'node'), $LocalBin)
     if ($env:LOCALAPPDATA) { $dirs += Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin' }
-    foreach ($dir in $dirs) {
+    return Find-InDir $dirs $Name
+}
+function Find-InDir([string[]]$Dirs, [string]$Name) {
+    foreach ($dir in $Dirs) {
         foreach ($ext in '.exe', '.cmd') {
             try {
                 $candidate = Join-Path $dir ($Name + $ext)
@@ -228,19 +263,22 @@ function Write-Missing([string]$Label, [string]$Name) {
     }
 }
 
-function Get-Major([string]$Version) {
-    $m = 0
-    [void][int]::TryParse(($Version.TrimStart('v').Split('.')[0]), [ref]$m)
-    return $m
+function Get-VersionOf([string]$Exe) { # '' when it can't run
+    if ((Get-FirstLine $Exe @('--version')) -match '\d+(\.\d+)+') { return $Matches[0] }
+    return ''
+}
+function Test-Older([string]$Version, [string]$Wanted) { # False for anything that isn't a version
+    $v = $null
+    return ([version]::TryParse($Version, [ref]$v) -and $v -lt [version]$Wanted)
 }
 
 # ============================================================================ header
 if ($checkOnly) { $modeText = 'check only: nothing will be changed' } else { $modeText = "checks each item and fixes what's missing" }
 Write-Host 'AI Engineer setup ' -ForegroundColor White -NoNewline
-Write-Host "($modeText)" -ForegroundColor DarkGray
+Write-Host "$SetupVersion ($modeText)" -ForegroundColor DarkGray
 Write-Host ('System: {0} ({1}) | Terminal: {2}, {3}' -f $osName, $arch, $terminal, $psDesc) -ForegroundColor DarkGray
 if ($checkOnly) { $flag = ' -Check' } else { $flag = '' }
-Add-Line ('AI Engineer setup{0}  {1}' -f $flag, (Get-Date -Format 'yyyy-MM-dd HH:mm'))
+Add-Line ('AI Engineer setup {0}{1}  {2}' -f $SetupVersion, $flag, (Get-Date -Format 'yyyy-MM-dd HH:mm'))
 Add-Line ('System:   {0} ({1})' -f $osName, $arch)
 Add-Line ('Terminal: {0}, {1}' -f $terminal, $psDesc)
 
@@ -255,26 +293,35 @@ if ($checkOnly) {
 } else {
     foreach ($d in 'bin', 'python') { New-Item -ItemType Directory -Force -Path (Join-Path $AiEng $d) | Out-Null }
     Add-LogLine ''
-    Add-LogLine ('=== {0}  setup started: {1}, {2}, {3}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $osName, $terminal, $psDesc)
+    Add-LogLine ('=== {0}  setup {1} started: {2}, {3}, {4}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $SetupVersion, $osName, $terminal, $psDesc)
     $readme = @(
-        'This folder holds the tools installed by the AI Engineer setup.',
+        'This folder holds the tools installed by the AI Engineer setup. Keep your own',
+        'projects in a different folder, so that you can delete this one at any time.',
         '',
         '  bin\            uv (Python package manager)',
         '  python\         Python versions installed by uv',
-        '  node\           Node.js (only if you did not already have Node.js 24 or newer)',
-        '  env.ps1         loads all of the above into a terminal:  . $HOME\ai-eng\env.ps1',
+        "  node\           Node.js (only if you did not already have Node.js $NodeVersion or newer)",
+        "  env.ps1         puts all of the above on a terminal's PATH",
         '  setup.ps1       run again at any time (add -Check to only check):',
         '                  powershell -ExecutionPolicy Bypass -File $HOME\ai-eng\setup.ps1',
         '  setup.log       what the last runs did, for troubleshooting',
         '  path-backup.txt your user PATH before the setup changed it',
         '',
-        'Nothing loads these tools automatically: run ". $HOME\ai-eng\env.ps1" in each',
-        'terminal where you want them. Closing the terminal unloads them again.',
+        'New terminals find the tools through your user PATH. To load them by hand',
+        'instead, run setup.ps1 as above with -NoAutoLoad added, then',
+        '". $HOME\ai-eng\env.ps1" in each terminal where you want them.',
         '',
-        'Git is installed the usual Windows way, and Claude Code always uses ~\.local\bin',
-        '(env.ps1 adds that too).',
+        'To remove the tools:',
+        '  1. Run setup.ps1 with -NoAutoLoad to take this folder off your PATH again.',
+        '  2. Make sure there are no projects of yours in it, then delete it.',
+        'Projects set up with the Python in this folder stop working until you install uv',
+        'again and run "uv sync" in them.',
         '',
-        'To remove everything: delete this folder.'
+        "These aren't in this folder, so deleting it leaves them alone:",
+        '  - Git, and VS Code with its extensions',
+        '  - Claude Code, in ~\.local\bin and ~\.local\share\claude',
+        "  - uv's settings and downloads, in %APPDATA%\uv and %LOCALAPPDATA%\uv",
+        '  - your Git name and email, and your SSH key'
     )
     Set-Content -LiteralPath (Join-Path $AiEng 'README.txt') -Value $readme -Encoding UTF8
     Write-Ok 'Base folder' $AiEng
@@ -309,11 +356,12 @@ if ($policy[1] -notin @('Restricted', 'AllSigned')) {
     }
 }
 
-# env.ps1 loads the tools into one terminal. Closing the terminal unloads them.
+# env.ps1 loads the tools into one terminal, for -NoAutoLoad and for terminals that
+# were open before the setup ran.
 $envScript = @'
-# Loads the AI Engineer tools into THIS terminal only:  . $HOME\ai-eng\env.ps1
-# Closing the terminal unloads them. Written by the AI Engineer setup and
-# rewritten every time it runs, so put your own settings elsewhere.
+# Puts the AI Engineer tools on THIS terminal's PATH:  . $HOME\ai-eng\env.ps1
+# Written by the AI Engineer setup and rewritten every time it runs, so put your
+# own settings elsewhere.
 $env:AI_ENG_HOME = '__AI_ENG__'
 & {
     # Also picks up anything installed since this terminal opened (e.g. Git).
@@ -322,51 +370,19 @@ $env:AI_ENG_HOME = '__AI_ENG__'
     $all = $first + ($env:Path -split ';') + ($saved -split ';')
     $env:Path = ($all | Where-Object { $_ } | Select-Object -Unique) -join ';'
 }
-$env:UV_PYTHON_INSTALL_DIR = "$env:AI_ENG_HOME\python"
+# Only for the uv in this folder. If you have your own, it keeps its own Pythons.
+if (Test-Path -LiteralPath "$env:AI_ENG_HOME\bin\uv.exe") {
+    $env:UV_PYTHON_INSTALL_DIR = "$env:AI_ENG_HOME\python"
+    $env:UV_PYTHON_BIN_DIR = "$env:AI_ENG_HOME\bin"
+}
 '@
 if (-not $checkOnly) {
     # Doubling apostrophes keeps paths like C:\Users\O'Brien valid inside the single quotes.
     Set-Content -LiteralPath $EnvFile -Value ($envScript.Replace('__AI_ENG__', $AiEng.Replace("'", "''"))) -Encoding UTF8
 }
 
-# Older versions of this setup made ~\ai-eng permanent: user PATH entries and
-# the UV_PYTHON_INSTALL_DIR variable. Tools now load per terminal instead.
-function Get-OldPermanentEntry {
-    $found = @()
-    $value = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if ($value) {
-        foreach ($d in $value.Split(';')) {
-            if ($d -and [Environment]::ExpandEnvironmentVariables($d).StartsWith($AiEng, [StringComparison]::OrdinalIgnoreCase)) { $found += $d }
-        }
-    }
-    $v = [Environment]::GetEnvironmentVariable('UV_PYTHON_INSTALL_DIR', 'User')
-    if ($v -and $v.StartsWith($AiEng, [StringComparison]::OrdinalIgnoreCase)) { $found += 'UV_PYTHON_INSTALL_DIR' }
-    return $found
-}
-$oldEntries = @(Get-OldPermanentEntry)
-if ($oldEntries.Count -gt 0) {
-    if ($checkOnly) {
-        Write-Warn 'Environment' 'an older setup made ~\ai-eng permanent on your PATH'
-        Write-Hint $rerun
-    } else {
-        $key = Get-Item -LiteralPath 'HKCU:\Environment'
-        $raw = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-        Add-Content -LiteralPath (Join-Path $AiEng 'path-backup.txt') -Value ('{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm'), $raw) -Encoding UTF8
-        $kept = @($raw.Split(';') | Where-Object { $_ -and -not [Environment]::ExpandEnvironmentVariables($_).StartsWith($AiEng, [StringComparison]::OrdinalIgnoreCase) })
-        Set-ItemProperty -LiteralPath 'HKCU:\Environment' -Name 'Path' -Value ($kept -join ';') -Type ExpandString
-        [Environment]::SetEnvironmentVariable('UV_PYTHON_INSTALL_DIR', $null, 'User')   # also tells Windows the environment changed
-        Write-Done 'Environment' '~\ai-eng is no longer permanent on your PATH (loaded per terminal now)'
-    }
-}
-
-if ($active) {
-    Write-Ok 'Tools loaded' 'env.ps1 is active in this terminal'
-} elseif ($checkOnly -and (Test-Path -LiteralPath $EnvFile)) {
-    Write-Info 'Tools loaded' 'not in this terminal. To use them: . $HOME\ai-eng\env.ps1'
-}
-
-# From here on, the script runs with env.ps1 loaded: the same tools a student
-# gets after ". $HOME\ai-eng\env.ps1". This doesn't touch their own terminal.
+# From here on, the script runs with env.ps1 loaded: the same tools that a student's
+# terminals get. This doesn't touch the terminal it was started from.
 if (Test-Path -LiteralPath $EnvFile) { . $EnvFile }
 
 # ============================================================================ tools
@@ -390,11 +406,15 @@ if (Test-Command 'git') {
     else { Write-Fail 'Git' "couldn't be installed"; Write-Hint $logHint }
 }
 
-# ---- uv
-if (Test-Command 'uv') {
-    Write-Ok 'uv' ((Get-FirstLine 'uv' @('--version')) -replace '^uv\s+(\S+).*$', '$1')
+# ---- uv. An older one of your own is left alone: the course's copy goes into
+# ~\ai-eng\bin, which comes first on PATH.
+$uvVer = ''
+if (Test-Command 'uv') { $uvVer = Get-VersionOf 'uv' }
+if ($uvVer -and -not (Test-Older $uvVer $UvMin)) {
+    Write-Ok 'uv' $uvVer
 } elseif ($checkOnly) {
-    Write-Missing 'uv' 'uv'
+    if ($uvVer) { Write-Warn 'uv' "$uvVer is older than the course needs ($UvMin+)"; Write-Hint $rerun }
+    else { Write-Missing 'uv' 'uv' }
 } else {
     Write-Say 'installing uv into ~\ai-eng\bin'
     $env:UV_INSTALL_DIR = Join-Path $AiEng 'bin'   # these only last for this run
@@ -403,13 +423,14 @@ if (Test-Command 'uv') {
     $ok = Invoke-Logged 'uv installer' {
         powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://astral.sh/uv/install.ps1 | iex'
     }
-    if ($ok -and (Test-Command 'uv')) {
-        Write-Done 'uv' (((Get-FirstLine 'uv' @('--version')) -replace '^uv\s+(\S+).*$', '$1') + ' installed in ~\ai-eng\bin')
+    if ($ok -and (Test-Path -LiteralPath (Join-Path $AiEng 'bin\uv.exe'))) {
+        . $EnvFile   # also tells uv to keep its Pythons in ~\ai-eng\python
+        Write-Done 'uv' ((Get-VersionOf 'uv') + ' installed in ~\ai-eng\bin')
     } else { Write-Fail 'uv' "couldn't be installed"; Write-Hint $logHint }
 }
 
-# ---- Python: any version from 3.12 to 3.14 is fine. If there's none,
-# uv installs $PythonVersion into ~\ai-eng\python.
+# ---- Python: any version from 3.12 to 3.14 is fine. If there's none, uv installs
+# $PythonVersion: into ~\ai-eng\python, or where your own uv keeps them.
 function Get-PythonVersionText([string]$Exe) {
     # No quotes inside: Windows PowerShell 5.1 strips double quotes from arguments
     # passed to programs, which silently broke an earlier version of this line.
@@ -430,11 +451,12 @@ if (-not (Test-Command 'uv')) {
     } elseif ($checkOnly) {
         Write-Fail 'Python' "no Python $PyRangeText installed"; Write-Hint $rerun
     } else {
-        Write-Say "installing Python $PythonVersion into ~\ai-eng\python"
+        $where = (Get-FirstLine 'uv' @('python', 'dir')).Replace($HOME, '~')
+        Write-Say "installing Python $PythonVersion into $where"
         $ok = Invoke-Logged "uv python install $PythonVersion" { uv python install $PythonVersion }
         $py = Get-FirstLine 'uv' @('python', 'find', '--no-project', $PythonVersion)
         if ($ok -and $py) {
-            Write-Done 'Python' ((Get-PythonVersionText $py) + ' installed in ~\ai-eng\python')
+            Write-Done 'Python' ((Get-PythonVersionText $py) + " installed in $where")
             $pyInstalled = $true
         } else { Write-Fail 'Python' "$PythonVersion couldn't be installed"; Write-Hint $logHint }
     }
@@ -483,12 +505,10 @@ function Install-PortableNode {
     "Installed $file into $nodeHome"
 }
 
-$nodeCmd = Get-Command 'node' -ErrorAction SilentlyContinue
 $nodeVer = ''
-if ($nodeCmd) { $nodeVer = (Get-FirstLine 'node' @('--version')).TrimStart('v') }
-$nodeOk = $nodeVer -and ((Get-Major $nodeVer) -ge $NodeVersion)
+if (Test-Command 'node') { $nodeVer = Get-VersionOf 'node' }
 
-if ($nodeOk) {
+if ($nodeVer -and -not (Test-Older $nodeVer "$NodeVersion.0")) {
     Write-Ok 'Node.js' $nodeVer
 } elseif ($checkOnly) {
     if ($nodeVer) { Write-Warn 'Node.js' "$nodeVer is older than the course needs ($NodeVersion+)"; Write-Hint $rerun }
@@ -502,8 +522,7 @@ if ($nodeOk) {
     $newNode = Join-Path $nodeHome 'node.exe'
     if ($ok -and (Test-Path -LiteralPath $newNode)) {
         . $EnvFile   # env.ps1 puts ~\ai-eng\node first, ahead of any older system-wide Node.js
-        $v = (Get-FirstLine $newNode @('--version')).TrimStart('v')
-        Write-Done 'Node.js' "$v installed in ~\ai-eng\node"
+        Write-Done 'Node.js' ((Get-VersionOf $newNode) + ' installed in ~\ai-eng\node')
     } else {
         Write-Fail 'Node.js' "$NodeVersion couldn't be installed"; Write-Hint $logHint
     }
@@ -537,7 +556,6 @@ if ($env:ProgramFiles) { $codeDirs += Join-Path $env:ProgramFiles 'Microsoft VS 
 foreach ($d in $codeDirs) {
     if (Test-Path -LiteralPath (Join-Path $d 'code.cmd')) { $codeBin = $d; break }
 }
-# This is the one thing kept on your permanent PATH, so every terminal has it.
 $codeAdded = $false
 if ($codeInTerminal) {
     Write-Ok 'VS Code' ((Get-FirstLine 'code.cmd' @('--version')) + " ('code' command works)")
@@ -559,6 +577,103 @@ if ($codeInTerminal) {
 } else {
     Write-Warn 'VS Code' 'not installed'
     Write-Hint 'Install it from code.visualstudio.com (step 1 of the guide), then run the setup again'
+}
+
+# ---- The VS Code extensions that course notebooks need
+$codeCli = $null
+if ($codeInTerminal) { $codeCli = 'code.cmd' } elseif ($codeBin) { $codeCli = Join-Path $codeBin 'code.cmd' }
+function Get-MissingExtension {
+    $installed = @(& $codeCli --list-extensions 2>$null)
+    return @('ms-python.python', 'ms-toolsai.jupyter' | Where-Object { $installed -notcontains $_ })
+}
+if ($codeCli -and $terminal -ne 'JetBrains IDE') {
+    $missingExt = @(Get-MissingExtension)
+    if ($missingExt.Count -eq 0) {
+        Write-Ok 'Extensions' 'Python and Jupyter are in VS Code'
+    } elseif ($checkOnly) {
+        Write-Warn 'Extensions' "missing in VS Code: $missingExt"; Write-Hint $rerun
+    } else {
+        Write-Say "installing VS Code's Python and Jupyter extensions"
+        foreach ($e in $missingExt) { [void](Invoke-Logged "code --install-extension $e" { & $codeCli --install-extension $e }) }
+        if (@(Get-MissingExtension).Count -eq 0) {
+            Write-Done 'Extensions' 'Python and Jupyter installed in VS Code'
+        } else {
+            Write-Warn 'Extensions' "couldn't be installed"
+            Write-Hint 'In VS Code, click the Extensions tab and install Python and Jupyter (both from Microsoft)'
+        }
+    }
+}
+
+# ============================================================================ terminals
+# The tools only help where a terminal finds them, so their folders go on the user PATH.
+# Every new terminal gets it, and so does VS Code itself (notebooks, extensions) once it
+# has been reopened.
+Write-Section 'Terminals'
+$autoLoad = -not $NoAutoLoad.IsPresent
+$pathChanged = $false
+
+# Which installed tools does the student's own terminal lack, or have only in an old version?
+$unseen = @()
+foreach ($t in @(@('uv', $UvMin), @('node', "$NodeVersion.0"), @('claude', '0.0'))) {
+    $tool, $min = $t
+    if (-not (Test-Command $tool)) { continue }   # not installed: already reported above
+    if (-not $own[$tool]) { $unseen += $tool }
+    elseif ((Test-Older (Get-VersionOf $own[$tool]) $min) -and -not (Test-Older (Get-VersionOf $tool) $min)) {
+        $unseen += '{0} {1}+' -f $tool, ($min -replace '\.0$', '')
+    }
+}
+
+# Folders that hold something the setup installed. The last one added comes first on PATH.
+$autoDirs = @()
+$courseNode = Test-Path -LiteralPath (Join-Path $nodeHome 'node.exe')
+$courseUv = Test-Path -LiteralPath (Join-Path $AiEng 'bin\uv.exe')
+if ($courseNode) { $autoDirs += (Join-Path $env:APPDATA 'npm'), $nodeHome }
+if (Test-Path -LiteralPath (Join-Path $LocalBin 'claude.exe')) { $autoDirs += $LocalBin }
+if ($courseUv) { $autoDirs += Join-Path $AiEng 'bin' }
+$autoDirs = @($autoDirs | Where-Object { -not (Test-UserPathHas $_) })
+
+# An older Node.js of the student's own. Windows puts one that was installed for all users
+# ahead of the user PATH; any other is replaced by the course's in every new terminal.
+$ownNode = ''; $ownNodeWins = $false
+if ($courseNode) {
+    foreach ($scope in 'Machine', 'User') {
+        $exe = Find-InDir @(Get-SavedPathDir $scope | Where-Object { -not (Test-InAiEng $_) }) 'node'
+        if (-not $exe) { continue }
+        $v = Get-VersionOf $exe
+        if (Test-Older $v "$NodeVersion.0") { $ownNode = $v; $ownNodeWins = ($scope -eq 'Machine') }
+        break
+    }
+}
+$ownNodeHint = "Uninstall Node.js $ownNode in Settings > Apps, or run . `$HOME\ai-eng\env.ps1 in each course terminal"
+
+if ($checkOnly) {
+    if ($unseen.Count -eq 0) {
+        Write-Ok 'This terminal' 'finds every installed tool'
+    } else {
+        Write-Warn 'This terminal' ("can't find: " + ($unseen -join ', '))
+        if (-not (Test-AutoLoad)) { Write-Hint 'Run: . $HOME\ai-eng\env.ps1  (or run the setup again to load the tools into every new terminal)' }
+        elseif ($ownNodeWins -and $unseen.Count -eq 1) { Write-Hint $ownNodeHint }
+        else { Write-Hint $restartHint }
+    }
+} elseif (-not $autoLoad) {
+    if (Test-AutoLoad) { Remove-AutoLoad; Write-Done 'New terminals' 'no longer load the tools' }
+    else { Write-Info 'New terminals' "won't load the tools" }
+} elseif ($autoDirs.Count -eq 0) {
+    if (Test-AutoLoad) { Write-Ok 'New terminals' 'load the tools (your user PATH)' }
+    else { Write-Ok 'New terminals' 'already find every tool, so your PATH stays as it is' }
+} elseif ($ownNode -and -not $ownNodeWins -and
+          -not (Read-YesNo "You also have Node.js $ownNode. Use the course's Node.js $NodeVersion in every new terminal instead? [Y/n]" $true)) {
+    $autoLoad = $false
+    Write-Info 'New terminals' "won't load the tools, so they keep your Node.js $ownNode"
+} else {
+    foreach ($d in $autoDirs) { [void](Add-UserPath $d) }
+    if ($courseUv) { foreach ($v in $uvVars.Keys) { [Environment]::SetEnvironmentVariable($v, $uvVars[$v], 'User') } }
+    $pathChanged = $true
+    Write-Done 'New terminals' 'will load the tools (added to your user PATH)'
+}
+if ($ownNodeWins -and $autoLoad -and -not $checkOnly) {
+    Write-Warn 'Node.js' "new terminals still use your Node.js ${ownNode}: it's installed for all users, so it comes first"
+    Write-Hint $ownNodeHint
 }
 
 # ============================================================================ git and github
@@ -607,16 +722,32 @@ if (-not $ToolsOnly.IsPresent) {
     }
     $key = Join-Path $HOME '.ssh\id_ed25519'
 
-    function Test-GitHub {
+    function Invoke-GitHubSsh([string[]]$Target) { # where to connect -> state and detail
         $opts = @('-T', '-o', 'ConnectTimeout=10')
         if ($checkOnly -or -not $interactive) { $opts += @('-o', 'BatchMode=yes') }
         if (-not $checkOnly) { $opts += @('-o', 'StrictHostKeyChecking=accept-new') }
-        $out = (& $ssh @opts 'git@github.com' 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        $out = (& $ssh @opts @Target 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
         if ($out -match 'Hi ([^!]+)! You.ve successfully authenticated') { return @('ok', $Matches[1]) }
         if ($out -match 'Host key verification failed') { return @('hostkey', '') }
         if ($out -match 'Permission denied') { return @('denied', '') }
         if ($out -match 'timed out|refused|Could not resolve') { return @('network', '') }
         return @('other', (($out -split "`n")[0]))
+    }
+    # Some networks block SSH's usual port (22). GitHub also answers on 443, the port that
+    # websites use. If only that one works, ~\.ssh\config makes it permanent.
+    function Test-GitHub {
+        $first = Invoke-GitHubSsh @('git@github.com')
+        if ($first[0] -notin @('network', 'other')) { return $first }
+        $second = Invoke-GitHubSsh @('-p', '443', 'git@ssh.github.com')
+        if ($second[0] -notin @('ok', 'denied', 'hostkey')) { return $first }
+        $config = Join-Path $HOME '.ssh\config'
+        $ownEntry = (Test-Path -LiteralPath $config) -and (Select-String -LiteralPath $config -Pattern '^\s*Host\s.*github\.com' -Quiet)
+        if ($checkOnly -or $ownEntry) { return @('port22', '') }
+        Add-Content -LiteralPath $config -Encoding Ascii -Value @('',
+            '# AI Engineer setup: a network blocked port 22, so GitHub is reached on port 443',
+            'Host github.com', '  HostName ssh.github.com', '  Port 443', '  User git')
+        Write-Done 'SSH port' 'this network blocks port 22, so GitHub now uses 443 (~\.ssh\config)'
+        return $second
     }
 
     $state = @('', '')
@@ -669,8 +800,11 @@ if (-not $ToolsOnly.IsPresent) {
         'denied'  { Write-Fail 'GitHub SSH' "GitHub doesn't know this computer's key yet"
                     Write-Hint 'If your key has a passphrase, test it with: ssh -T git@github.com'
                     Write-Hint "$rerun and follow the GitHub step" }
+        'port22'  { Write-Fail 'GitHub SSH' 'this network blocks port 22, which SSH normally uses'
+                    if ($checkOnly) { Write-Hint $rerun }
+                    else { Write-Hint 'In your github.com entry in ~\.ssh\config, set: HostName ssh.github.com and Port 443' } }
         'network' { Write-Fail 'GitHub SSH' "can't reach github.com (network or firewall)"
-                    Write-Hint "Some networks block SSH. See TROUBLESHOOTING.md: 'SSH over port 443'" }
+                    Write-Hint "Try another network, such as your phone's hotspot, then run the setup again" }
         default   { Write-Warn 'GitHub SSH' ("couldn't be tested: " + $state[1]) }
     }
 }
@@ -691,12 +825,17 @@ Add-Line ''; Add-Line $summary
 
 if (-not $checkOnly) {
     Write-Host ''
-    Write-Host 'Next: ' -ForegroundColor White -NoNewline
-    Write-Host 'load the tools into this terminal with:  ' -NoNewline
-    Write-Host '. $HOME\ai-eng\env.ps1' -ForegroundColor White
-    Write-Host '      Do the same in each new terminal you use for the course. Closing the terminal unloads them.'
-    if ($codeAdded) { Write-Host "      For the 'code' command: $restartHint." }
-    Write-Host '      Check everything at any time:  powershell -ExecutionPolicy Bypass -File $HOME\ai-eng\setup.ps1 -Check'
+    if (-not $autoLoad -and $unseen.Count -gt 0) {
+        Write-Host 'Next: ' -ForegroundColor White -NoNewline
+        Write-Host 'load the tools into this terminal with:  ' -NoNewline
+        Write-Host '. $HOME\ai-eng\env.ps1' -ForegroundColor White
+        Write-Host '      Do the same in each new terminal you use for the course.'
+    } elseif ($unseen.Count -gt 0 -or $pathChanged -or $codeAdded) {
+        Write-Host 'Next: ' -ForegroundColor White -NoNewline
+        Write-Host "$restartHint."
+        Write-Host '      From then on, every new terminal has the tools.'
+    }
+    Write-Host 'Check everything at any time:  powershell -ExecutionPolicy Bypass -File $HOME\ai-eng\setup.ps1 -Check'
 }
 
 $text = $script:Report -join [Environment]::NewLine
