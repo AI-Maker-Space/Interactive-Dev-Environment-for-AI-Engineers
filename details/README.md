@@ -4,7 +4,7 @@
 </p>
 
 
-## <h1 align="center" id="heading">:wave: Interactive Dev Environment (IDE) for AI Engineers </h1>
+## <h1 align="center" id="heading">👋 Interactive Dev Environment (IDE) for AI Engineers </h1>
 
 <p align="center">
   <img src="../images/ai_engineer_at_workstation.jpg" alt="AI Engineer Setting Up Dev Env" width="300" />
@@ -111,7 +111,7 @@ Optional:
 
 <p></p>
 
-## :rocket: Let's Get Started! 
+## 🚀 Let's Get Started! 
 
 This guide installs the same tools as the one-click setup in the main [README](../README.md), but by hand, so you can see and verify each step.
 
@@ -137,13 +137,13 @@ If PowerShell says the setting is overridden by a policy, your organization mana
 
 | Tool                    | Purpose                                                                | Command                                                                                                                        |
 |:------------------------|:-----------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------|
-| :octocat: **Git**       | Version control. Claude Code also uses the Git Bash that comes with it | `winget install --id Git.Git -e` (if Windows asks for permission, click **Yes**)                                               |
-| :snake: **uv**          | Python package and version manager                                     | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"`                                          |
+| <img src="https://github.githubassets.com/images/icons/emoji/octocat.png" width="20" height="20" alt="octocat"> **Git**       | Version control. Claude Code also uses the Git Bash that comes with it | `winget install --id Git.Git -e` (if Windows asks for permission, click **Yes**)                                               |
+| 🐍 **uv**          | Python package and version manager                                     | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"`                                          |
 |                         | *Quit and reopen VS Code before continuing*                            |                                                                                                                                |
-| :snake: **Python 3.13** | Runs Python                                                            | `uv python install 3.13`                                                                                                       |
+| 🐍 **Python 3.13** | Runs Python                                                            | `uv python install 3.13`                                                                                                       |
 | **Node.js 24 or newer** | Frontend tooling and `npm`                                             | `winget install --id OpenJS.NodeJS.LTS -e` (click **Yes** if asked), then quit and reopen VS Code. Check with `node --version` |
 | **Claude Code**         | AI coding assistant in the terminal                                    | `irm https://claude.ai/install.ps1 \| iex`                                                                                     |
-| :memo: **VS Code**      | Development environment                                                | [Download](https://code.visualstudio.com/download) (already done if you followed the README)                                   |
+| 📝 **VS Code**      | Development environment                                                | [Download](https://code.visualstudio.com/download) (already done if you followed the README)                                   |
 
 <details>
   <summary>Prefer Linux on Windows (WSL2)?</summary>
@@ -168,12 +168,12 @@ Enter the following commands in VS Code's terminal (or a terminal opened with <k
 
 | Tool                       | Purpose                                     | Command                                                                                                                          |
 |:---------------------------|:--------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------|
-| :octocat: **Git and curl** | Version control, and downloading installers | `sudo apt update && sudo apt install -y git curl`                                                                                |
-| :snake: **uv**             | Python package and version manager          | `curl -LsSf https://astral.sh/uv/install.sh \| sh` <br> `source $HOME/.local/bin/env`                                            |
-| :snake: **Python 3.13**    | Runs Python                                 | `uv python install 3.13`                                                                                                         |
+| <img src="https://github.githubassets.com/images/icons/emoji/octocat.png" width="20" height="20" alt="octocat"> **Git and curl** | Version control, and downloading installers | `sudo apt update && sudo apt install -y git curl`                                                                                |
+| 🐍 **uv**             | Python package and version manager          | `curl -LsSf https://astral.sh/uv/install.sh \| sh` <br> `source $HOME/.local/bin/env`                                            |
+| 🐍 **Python 3.13**    | Runs Python                                 | `uv python install 3.13`                                                                                                         |
 | **nvm + Node.js 24**       | Frontend tooling and `npm`                  | `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh \| bash` <br> `source ~/.bashrc` <br> `nvm install 24` |
 | **Claude Code**            | AI coding assistant in the terminal         | `curl -fsSL https://claude.ai/install.sh \| bash`                                                                                |
-| :memo: **VS Code**         | Development environment                     | [Download](https://code.visualstudio.com/download) the `.deb` package (already done if you followed the README)                  |
+| 📝 **VS Code**         | Development environment                     | [Download](https://code.visualstudio.com/download) the `.deb` package (already done if you followed the README)                  |
 
 </details>
 
@@ -206,11 +206,11 @@ On a brand-new Mac, run `touch ~/.zshrc` first so the installers below have a pr
 
 | Tool                    | Purpose                             | Command                                                                                                                            |
 |:------------------------|:------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------|
-| :snake: **uv**          | Python package and version manager  | `curl -LsSf https://astral.sh/uv/install.sh \| sh` <br> `source $HOME/.local/bin/env`                                              |
-| :snake: **Python 3.13** | Runs Python                         | `uv python install 3.13`                                                                                                           |
+| 🐍 **uv**          | Python package and version manager  | `curl -LsSf https://astral.sh/uv/install.sh \| sh` <br> `source $HOME/.local/bin/env`                                              |
+| 🐍 **Python 3.13** | Runs Python                         | `uv python install 3.13`                                                                                                           |
 | **nvm + Node.js 24**    | Frontend tooling and `npm`          | `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh \| bash` <br> open a new terminal, then `nvm install 24` |
 | **Claude Code**         | AI coding assistant in the terminal | `curl -fsSL https://claude.ai/install.sh \| bash`                                                                                  |
-| :memo: **VS Code**      | Development environment             | [Download](https://code.visualstudio.com/download), then move it into **Applications** (already done if you followed the README)   |
+| 📝 **VS Code**      | Development environment             | [Download](https://code.visualstudio.com/download), then move it into **Applications** (already done if you followed the README)   |
 
 <details>
   <summary>Optional: Homebrew</summary>
@@ -385,17 +385,13 @@ Make sure `.env` is listed in the project's `.gitignore` so your keys are never 
      
 **Create an account with OpenAI [here](https://platform.openai.com/signup) if you do not have one.**
 
-Navigate to [OpenAI's API Developer settings](https://platform.openai.com/account/api-keys) and click on `+ Create new secret key`.
-![image](https://github.com/AI-Maker-Space/LLMOps-Dev-101/assets/37101144/b6179d51-76ac-42a8-8304-39f8b5c9a8c8)
+Navigate to [OpenAI's API Developer settings](https://platform.openai.com/account/api-keys) and click on `+ Create new secret key`. Name your key and click `Create secret key`.
 
-Name your key and click `Create secret key`
-![image](https://github.com/AI-Maker-Space/LLMOps-Dev-101/assets/37101144/be0ea05f-59d3-4d20-939d-b402e3d4bbb2)
+![OpenAI Create API Key](../images/open_ai_api_key.png)
 
 Copy the key and save it somewhere secure, such as a password manager. You will put it in each project's `.env` file. You won't be able to view it again, so if you lose it, you will need to generate a new one.
 
-![image](https://github.com/AI-Maker-Space/LLMOps-Dev-101/assets/37101144/cfaec5fa-5380-4aca-a6ae-6c14c8db6789)
-
-We recommend you run through our [OpenAI Notebook](https://colab.research.google.com/drive/16Y67VozkGVErtrF3WQArpM52AOk5pBGu?usp=sharing#scrollTo=3qCKaH6vD-jZ) to learn how to use the OpenAI API.
+We recommend you run through our [OpenAI Notebook](https://colab.research.google.com/drive/19VQ5DMwnjkCbZDRQVi48aVhMIzcR0O4E?usp=sharing) to learn how to use the OpenAI API.
 </details>
 
 <details>
@@ -403,19 +399,14 @@ We recommend you run through our [OpenAI Notebook](https://colab.research.google
 
 **Create an account on the Anthropic Console [here](https://console.anthropic.com) if you do not have one.**
 
-  Navigate to [Anthropic's Dashboard](https://console.anthropic.com/dashboard) and click on `Get API keys`
-  _NOTE: If you have not purchased credits yet, it will require you to purchase at least $5.00 worth before continuing._
-  ![Claude Actions](../images/claude_actions.png)
+  Navigate to [Anthropic's Dashboard](https://console.anthropic.com/dashboard) and click on `Get API key` button.
+  _NOTE: If you have an active subscription, it will require you to purchase at least $5.00 worth before continuing._
+  
+  Enter a key name (or accept the default) and click on `Create key`
 
-  Enter a key name (or accept the default) and click on `Create API Key`
-  ![Claude Create API Key](../images/claude_create_api_key.png)
+  ![Claude Create API Key](../images/anthropic_api_key.png)
 
   Click the `Copy` button and save the key somewhere secure, such as a password manager. You will put it in each project's `.env` file. As stated in the modal, _Keep a record of your API key; you won't be able to view it again._
-
-![Claude Save API Key](../images/claude_save_api_key.png)
-
-  If you want to test the API key first, copy the example code and paste it into a terminal. The results will look something like this:
-  ![Claude API Key Test Results](../images/claude_api_key_test_results.png)
 
 </details>
 
@@ -436,7 +427,40 @@ mkdir -p ~/ai-eng && curl -fsSL https://raw.githubusercontent.com/AI-Maker-Space
 mkdir -Force $HOME\ai-eng | Out-Null; irm https://raw.githubusercontent.com/AI-Maker-Space/Interactive-Dev-Environment-for-AI-Engineers/main/setup.ps1 -OutFile $HOME\ai-eng\setup.ps1; powershell -ExecutionPolicy Bypass -File $HOME\ai-eng\setup.ps1 -Check
 ```
 
-A `[ -- ] Base folder ... not created` line is expected after a manual installation: that folder belongs to the one-click setup. Everything else should show `[ OK ]`. For any `[WARN]` or `[FAIL]` line, follow the `->` hint below it or fix that tool using the steps above.
+Here's what each status in the check output means:
+
+| Status   | What it means                                                                                                       |
+|:---------|:--------------------------------------------------------------------------------------------------------------------|
+| `[ OK ]` | That tool is installed and working. Everything should show this.                                                    |
+| `[ -- ]` | Not applicable. A `[ -- ] Base folder ... not created` line is expected after a manual install: that folder belongs to the one-click setup. |
+| `[WARN]` | Something needs attention. Follow the `->` hint below the line, or fix that tool using the steps above.             |
+| `[FAIL]` | That tool is missing or broken. Follow the `->` hint below the line, or fix that tool using the steps above.        |
+
+<p> </p>
+
+
+## 🐳 Optional: Docker For Containerizing Your Application
+
+Docker is **not** part of this setup and nothing above installs it. Add it only if you want to *containerize* your application — package it together with its dependencies so it runs the same way on any machine or cloud host.
+
+Install it for your operating system:
+
+| OS          | How to install                                                                                                                    |
+|:------------|:----------------------------------------------------------------------------------------------------------------------------------|
+| 🪟 **Windows** | [Download Docker Desktop](https://www.docker.com/products/docker-desktop/). It uses WSL 2 — accept the prompt to enable it if asked. |
+| 🍎 **macOS**   | [Download Docker Desktop](https://www.docker.com/products/docker-desktop/). Pick the **Apple Silicon** or **Intel** build to match your Mac. |
+| 🐧 **Linux**   | Install [Docker Engine](https://docs.docker.com/engine/install/) for your distribution, then add your user to the `docker` group so you can run it without `sudo`. |
+
+Quit and reopen VS Code so the new `docker` command is on your `PATH`, then verify it from a terminal:
+
+```bash
+docker --version
+docker run --rm hello-world
+```
+
+The first command prints a version; the second downloads a tiny test image and prints a *"Hello from Docker!"* message.
+
+From there, add a `Dockerfile` to your project to describe how it should be built and run. See Docker's [getting started guide](https://docs.docker.com/get-started/) for a walkthrough.
 
 <p> </p>
 

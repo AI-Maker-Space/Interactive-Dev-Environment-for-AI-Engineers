@@ -4,7 +4,7 @@
 </p>
 
 
-## <h1 align="center" id="heading">:wave: Interactive Dev Environment (IDE) for AI Engineers </h1>
+## <h1 align="center" id="heading">👋 Interactive Dev Environment (IDE) for AI Engineers </h1>
 
 <p align="center">
   <img src="images/ai_engineer_at_workstation.jpg" alt="AI Engineer Setting Up Dev Env" width="350" />
@@ -14,7 +14,7 @@
 
 🛣️ Welcome to the beginning of your journey to become an AI Engineer! 
 
-This environment setup prepares your machine for course projects such as The AI Engineer Challenge. That challenge expects:
+This environment setup prepares your machine for AI Makerspace courses and bootcamps as well as for projects such as The AI Engineer Challenge. They expect:
 
 - Python compatible with `>=3.12,<3.15`; the challenge currently pins Python `3.13`
 - `uv` for Python version, virtual environment, and dependency management
@@ -191,6 +191,25 @@ All aspects of this process are identical regardless of whether you use PyCharm 
 The setup script detects when it runs within a JetBrains IDE; therefore, it will not indicate that VS Code is missing.
 
 All later guides provided in this course illustrate screens from VS Code. JetBrains IDEs have their own equivalents for notebooks and Claude Code.
+
+## 🐳 Optional: Docker For Containerizing Your Application
+
+Docker is **not** required for the course and is **not** installed by the setup script. You only need it if you want to *containerize* your application — package it together with its dependencies so it runs the same way on any machine or cloud host.
+
+If and when you reach that point:
+
+1. Install **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** (Mac and Windows) or **[Docker Engine](https://docs.docker.com/engine/install/)** (Linux). On Windows, Docker Desktop uses WSL 2; accept the prompt to enable it if asked.
+2. Quit and reopen VS Code so the new `docker` command is on your `PATH`.
+3. Verify the installation from a terminal:
+
+   ```bash
+   docker --version
+   docker run --rm hello-world
+   ```
+
+   The first command prints a version; the second downloads a tiny test image and prints a *"Hello from Docker!"* message.
+
+From there, add a `Dockerfile` to your project to describe how it should be built and run. See Docker's [getting started guide](https://docs.docker.com/get-started/) for a walkthrough.
 
 ## Build Your First LLM Application
 
