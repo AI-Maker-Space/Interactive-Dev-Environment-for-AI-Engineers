@@ -27,7 +27,7 @@
    -ToolsOnly      Skip the Git name/email and GitHub SSH steps
    -Yes            Ask no questions; take the defaults (CI=true does the same)
    -NoCopy         Don't copy the report to the clipboard
-   -PythonVersion  Installed when there's no Python 3.12-3.14 already (default 3.13)
+   -PythonVersion  Installed when there's no Python 3.12-3.14 already (default 3.14)
    -NodeVersion    Default 24
 
  Settings (environment variables, same names as setup.sh):
@@ -45,7 +45,7 @@ param(
     [switch]$ToolsOnly,
     [switch]$Yes,
     [switch]$NoCopy,
-    [string]$PythonVersion = $(if ($env:PYTHON_VERSION) { $env:PYTHON_VERSION } else { '3.13' }),
+    [string]$PythonVersion = $(if ($env:PYTHON_VERSION) { $env:PYTHON_VERSION } else { '3.14' }),
     [int]$NodeVersion = $(if ($env:NODE_VERSION) { [int]$env:NODE_VERSION } else { 24 })
 )
 

@@ -29,7 +29,7 @@ We will be using a few core tools in our stack such as a `terminal`, `Command Li
 
 This setup prepares your machine for course projects such as The AI Engineer Challenge. The expected technology stack is:
 
-- Python compatible with `>=3.12,<3.15`; the challenge currently pins Python `3.13`
+- Python compatible with `>=3.12,<3.15`; the challenge currently pins Python `3.14`
 - `uv` for Python version, virtual environment, and dependency management
 - Git and GitHub authentication for forking, cloning, committing, and pushing
 - Node.js 24 and `npm` for frontend tooling and Vercel deployment
@@ -103,7 +103,7 @@ Note: In most AIM repositories, the required dependencies are already defined in
 
 Optional: 
 
-`uv venv .venv -p 3.13` -> Creates a virtual environment in `.venv` using Python 3.13.
+`uv venv .venv -p 3.14` -> Creates a virtual environment in `.venv` using Python 3.14.
 
 `source .venv/bin/activate` (Mac/Linux) or `.venv\Scripts\activate` (Windows) -> Activates the virtual environment for your current terminal session. This is optional if you use `uv run`.
 
@@ -140,7 +140,7 @@ If PowerShell says the setting is overridden by a policy, your organization mana
 | <img src="https://github.githubassets.com/images/icons/emoji/octocat.png" width="20" height="20" alt="octocat"> **Git**       | Version control. Claude Code also uses the Git Bash that comes with it | `winget install --id Git.Git -e` (if Windows asks for permission, click **Yes**)                                               |
 | 🐍 **uv**          | Python package and version manager                                     | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"`                                          |
 |                         | *Quit and reopen VS Code before continuing*                            |                                                                                                                                |
-| 🐍 **Python 3.13** | Runs Python                                                            | `uv python install 3.13`                                                                                                       |
+| 🐍 **Python 3.14** | Runs Python                                                            | `uv python install 3.14`                                                                                                       |
 | **Node.js 24 or newer** | Frontend tooling and `npm`                                             | `winget install --id OpenJS.NodeJS.LTS -e` (click **Yes** if asked), then quit and reopen VS Code. Check with `node --version` |
 | **Claude Code**         | AI coding assistant in the terminal                                    | `irm https://claude.ai/install.ps1 \| iex`                                                                                     |
 | 📝 **VS Code**      | Development environment                                                | [Download](https://code.visualstudio.com/download) (already done if you followed the README)                                   |
@@ -170,7 +170,7 @@ Enter the following commands in VS Code's terminal (or a terminal opened with <k
 |:---------------------------|:--------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------|
 | <img src="https://github.githubassets.com/images/icons/emoji/octocat.png" width="20" height="20" alt="octocat"> **Git and curl** | Version control, and downloading installers | `sudo apt update && sudo apt install -y git curl`                                                                                |
 | 🐍 **uv**             | Python package and version manager          | `curl -LsSf https://astral.sh/uv/install.sh \| sh` <br> `source $HOME/.local/bin/env`                                            |
-| 🐍 **Python 3.13**    | Runs Python                                 | `uv python install 3.13`                                                                                                         |
+| 🐍 **Python 3.14**    | Runs Python                                 | `uv python install 3.14`                                                                                                         |
 | **nvm + Node.js 24**       | Frontend tooling and `npm`                  | `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh \| bash` <br> `source ~/.bashrc` <br> `nvm install 24` |
 | **Claude Code**            | AI coding assistant in the terminal         | `curl -fsSL https://claude.ai/install.sh \| bash`                                                                                |
 | 📝 **VS Code**         | Development environment                     | [Download](https://code.visualstudio.com/download) the `.deb` package (already done if you followed the README)                  |
@@ -207,7 +207,7 @@ On a brand-new Mac, run `touch ~/.zshrc` first so the installers below have a pr
 | Tool                    | Purpose                             | Command                                                                                                                            |
 |:------------------------|:------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------|
 | 🐍 **uv**          | Python package and version manager  | `curl -LsSf https://astral.sh/uv/install.sh \| sh` <br> `source $HOME/.local/bin/env`                                              |
-| 🐍 **Python 3.13** | Runs Python                         | `uv python install 3.13`                                                                                                           |
+| 🐍 **Python 3.14** | Runs Python                         | `uv python install 3.14`                                                                                                           |
 | **nvm + Node.js 24**    | Frontend tooling and `npm`          | `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh \| bash` <br> open a new terminal, then `nvm install 24` |
 | **Claude Code**         | AI coding assistant in the terminal | `curl -fsSL https://claude.ai/install.sh \| bash`                                                                                  |
 | 📝 **VS Code**      | Development environment             | [Download](https://code.visualstudio.com/download), then move it into **Applications** (already done if you followed the README)   |

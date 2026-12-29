@@ -25,7 +25,7 @@
 #    --no-copy       Don't copy the report to the clipboard
 #
 #  Settings (environment variables):
-#    PYTHON_VERSION=3.13  installed when there's no Python 3.12-3.14 already
+#    PYTHON_VERSION=3.14  installed when there's no Python 3.12-3.14 already
 #    NODE_VERSION=24      INSTALL_HOMEBREW=yes|no (Mac only)
 #
 #  Exit code: 0 when nothing failed (warnings are fine), 1 otherwise.
@@ -35,7 +35,7 @@ set -uo pipefail   # deliberately no `set -e`: every step reports, then we carry
 
 SETUP_VERSION="2026.12.1"                   # shown in every report: change it with each release
 AI_ENG="${AI_ENG_HOME:-$HOME/ai-eng}"
-PYTHON_VERSION="${PYTHON_VERSION:-3.13}"   # installed only when no Python in the range below exists
+PYTHON_VERSION="${PYTHON_VERSION:-3.14}"   # installed only when no Python in the range below exists
 PY_MIN="3.12"; PY_MAX="3.14"                # any version in this range (inclusive) is fine
 PY_RANGE=">=$PY_MIN,<3.$(( ${PY_MAX#3.} + 1 ))"
 UV_MIN="0.9"                                # the first uv that knows every Python in that range

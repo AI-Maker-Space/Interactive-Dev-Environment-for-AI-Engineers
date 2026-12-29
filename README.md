@@ -16,7 +16,7 @@
 
 This environment setup prepares your machine for AI Makerspace courses and bootcamps as well as for projects such as The AI Engineer Challenge. They expect:
 
-- Python compatible with `>=3.12,<3.15`; the challenge currently pins Python `3.13`
+- Python compatible with `>=3.12,<3.15`; the challenge currently pins Python `3.14`
 - `uv` for Python version, virtual environment, and dependency management
 - Git and GitHub authentication for forking, cloning, committing, and pushing
 - Node.js 24 and `npm` for frontend tooling and Vercel deployment
@@ -93,7 +93,7 @@ The setup script will go through each tool used in this course one by one. For e
 | Tool                     | Purpose                                                                                                                                                          |
 |--------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Git                      | Saves versions of your work and communicates with GitHub. On a Mac, it comes with Apple's developer tools                                                        |
-| uv and Python            | Runs Python and installs each project's packages. Any version of Python from 3.12 to 3.14 that you currently have is acceptable; otherwise, it will install 3.13 |
+| uv and Python            | Runs Python and installs each project's packages. Any version of Python from 3.12 to 3.14 that you currently have is acceptable; otherwise, it will install 3.14 |
 | Node.js 24               | Runs JavaScript tools and web front ends. The setup downloads a copy into `ai-eng/node`                                                                          |
 | Claude Code              | Your AI coding assistant in the terminal                                                                                                                         |
 | VS Code's `code` command | Opens a directory in VS Code from the terminal                                                                                                                   |
