@@ -439,6 +439,41 @@ Here's what each status in the check output means:
 <p> </p>
 
 
+## 🔒 Recommended: Turn Off VS Code Telemetry
+
+By default, VS Code sends Microsoft usage data and crash reports. We recommend turning this off. If you'd rather keep it on, you can skip this section — nothing else depends on it.
+
+**Via the Settings UI**
+
+1. Open Settings: **Code → Settings → Settings** on a Mac (**File → Preferences → Settings** on Windows/Linux), or press **Cmd+,** / **Ctrl+,**.
+2. Search for `telemetry`.
+3. Set **Telemetry: Telemetry Level** to `off`.
+
+**Or edit `settings.json` directly** — open the Command Palette (**Cmd+Shift+P** / **Ctrl+Shift+P**), run **Preferences: Open User Settings (JSON)**, and add:
+
+```json
+"telemetry.telemetryLevel": "off"
+```
+
+The `telemetry.telemetryLevel` setting accepts:
+
+| Value     | What is sent                                      |
+|-----------|---------------------------------------------------|
+| `all`     | Crash reports, error telemetry, and usage data    |
+| `error`   | Crash reports and error telemetry (no usage data) |
+| `crash`   | Only crash reports                                 |
+| `off`     | Nothing — all telemetry is silenced               |
+
+A couple of things to know:
+
+- `off` stops telemetry going forward; data may already have been collected before you changed the setting.
+- This setting does **not** control extensions — they may collect their own usage data. Check each extension's documentation for how to disable its telemetry.
+
+See the official [VS Code telemetry documentation](https://code.visualstudio.com/docs/configure/telemetry) for full details.
+
+<p> </p>
+
+
 ## 🐳 Optional: Docker For Containerizing Your Application
 
 Docker is **not** part of this setup and nothing above installs it. Add it only if you want to *containerize* your application — package it together with its dependencies so it runs the same way on any machine or cloud host.
